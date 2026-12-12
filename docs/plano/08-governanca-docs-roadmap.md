@@ -47,9 +47,13 @@ dispositions are recorded, and the remaining external items have a named owner.
   `Unsupported CRG shared schema` on `~/.local/share/ai-hub/crg/working/shared.db`
   (engine 2.4.0+dc.15). Owner: ai-hub (CRG engine); `migrate-shared` is an owner
   decision, not an agent repair. Reported by `gc mail send human` (`gc-wisp-4b3c4z`).
-- **Gas City config malformed**: `~/gc/city.toml:888` declares `rigs.imports` twice;
-  `gc mail` and `ai-hub wip save` fail while loading it. Owner: Gas City config
-  (operator). Never edited from this lane.
+- **Gas City config malformed (fixed 2026-12-12 20:53)**: `~/gc/city.toml:888`
+  declared `rigs.imports` twice; `gc mail` and `ai-hub wip save` failed while loading
+  it. Owner: Gas City config (operator); fixed by its owner. Never edited from this lane.
+- **mise skew**: the shell default mise is 2026.10.3 while the workspace requires
+  2026.12.1; `git push` inside `ai-hub wip save` fails unless
+  `~/.local/share/mise/installs/github-jdx-mise/2026.12.1/bin` is prepended to PATH.
+  Owner: workspace toolchain.
 - **Forge token lacks PR permission**: `gh pr create` returns GraphQL
   `Resource not accessible by personal access token (createPullRequest)`. Owner:
   ai-hub / operator credential. The branch is pushed; the PR can be opened at
