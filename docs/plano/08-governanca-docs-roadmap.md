@@ -47,9 +47,23 @@ dispositions are recorded, and the remaining external items have a named owner.
   `Unsupported CRG shared schema` on `~/.local/share/ai-hub/crg/working/shared.db`
   (engine 2.4.0+dc.15). Owner: ai-hub (CRG engine); `migrate-shared` is an owner
   decision, not an agent repair. Reported by `gc mail send human` (`gc-wisp-4b3c4z`).
+- **Gas City config malformed**: `~/gc/city.toml:888` declares `rigs.imports` twice;
+  `gc mail` and `ai-hub wip save` fail while loading it. Owner: Gas City config
+  (operator). Never edited from this lane.
+- **Forge token lacks PR permission**: `gh pr create` returns GraphQL
+  `Resource not accessible by personal access token (createPullRequest)`. Owner:
+  ai-hub / operator credential. The branch is pushed; the PR can be opened at
+  `https://github.com/marlonsc/mcb/pull/new/wip/mcb-xcgi`.
+- **`ai-hub wip retire-worktree` internal error**: `ValueError: Success result
+  payload cannot be None` for the detached `gc-rig-maintenance` worktree; it is
+  preserved by checkpoint `refs/wip/checkpoint/sweep/mcb-993aead0`. Owner: ai-hub wip.
 - **mcb-lane-ops skill**: delivery defect owned by ai-hub.
 
 ## History
 
+- 2026-12-12: lane committed as `5feff7100` and pushed to `origin/wip/mcb-xcgi`;
+  PR creation blocked by the forge token. Sweep checkpoints:
+  `refs/wip/checkpoint/sweep/mcb-2795e244` (primary) and
+  `refs/wip/checkpoint/sweep/mcb-993aead0` (gc-rig-maintenance worktree).
 - 2026-12-12: plan file created; docs lane `wip/mcb-xcgi` opened; epic `mcb-buat`
   created; `mcb-xcgi`, `mcb-mk5o` and `mcb-rig-mcb` reparented here.
