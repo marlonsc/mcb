@@ -20,6 +20,11 @@ dispositions are recorded, and the remaining external items have a named owner.
 
 ## Backlog
 
+- [mcb-buat] Automate rig cleanup (artifacts, worktrees, PRs, branches, general rig
+  management) through gc + ai-hub + agents + flext-infra once the plans being
+  adjusted in other sessions are ready; coordinate subagents and revalidate their
+  work. Measured 2026-12-12: `gc status` reports partial liveness (supervisor
+  starting); the pinned mise 2026.12.1 must precede the shell's 2026.10.3 on PATH.
 - No bead was moved to another tracker on 2026-12-12: every open mcb bead is
   mcb-owned; the cross-project items below are dependencies, not transfers.
 - [mcb-xcgi.1] Purge of the quarantine `~/.local/share/mcb-quarentena-planos/`
