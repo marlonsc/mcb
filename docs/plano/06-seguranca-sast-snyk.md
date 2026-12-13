@@ -1,6 +1,6 @@
 # 06 — security remediation (SAST/Snyk)
 
-Owner epic: [mcb-lkrv] (label `plano`). Component epics: [mcb-g09f], [mcb-iboq].
+Owner epics: [mcb-g09f] (Snyk) and [mcb-iboq] (Semgrep), both labeled `plano`.
 
 ## Objective and done criteria
 
@@ -30,5 +30,5 @@ or each remaining finding has a recorded decision.
 
 ## History
 
-- 2026-12-12: plan file created; existing epics `mcb-g09f` and `mcb-iboq`
-  reparented under `mcb-lkrv`.
+- 2026-12-12: plan file created; `mcb-g09f` and `mcb-iboq` are the co-owner epics
+  (wrapper `mcb-lkrv` dissolved).

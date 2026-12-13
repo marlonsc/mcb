@@ -1,6 +1,6 @@
 # 03 — v0.4.1 AuthZ and AgentSession
 
-Owner epic: [mcb-wrib] (label `plano`). Component epic: [mcb-9cft].
+Owner epic: [mcb-9cft] (label `plano`).
 
 ## Objective and done criteria
 
@@ -35,4 +35,5 @@ children are closed, the AgentSession payload conforms to the cosmos
 
 ## History
 
-- 2026-12-12: plan file created; existing epic `mcb-9cft` reparented under `mcb-wrib`.
+- 2026-12-12: plan file created; `mcb-9cft` promoted to plan owner (wrapper
+  dissolved).

@@ -1,6 +1,6 @@
 # 05 — hardening and release operations
 
-Owner epic: [mcb-utfa] (label `plano`). Component epic: [mcb-hf8q].
+Owner epic: [mcb-hf8q] (label `plano`).
 
 ## Objective and done criteria
 
@@ -42,4 +42,5 @@ is green on the merged revision.
 
 ## History
 
-- 2026-12-12: plan file created; existing epic `mcb-hf8q` reparented under `mcb-utfa`.
+- 2026-12-12: plan file created; `mcb-hf8q` promoted to plan owner (wrapper
+  dissolved).

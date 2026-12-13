@@ -1,6 +1,6 @@
 # 04 — v0.5.0 integrated context system
 
-Owner epic: [mcb-tnsr] (label `plano`). Component epic: [mcb-zgn3].
+Owner epic: [mcb-zgn3] (label `plano`).
 
 ## Objective and done criteria
 
@@ -57,5 +57,5 @@ Then the dependency chain:
 
 ## History
 
-- 2026-12-12: plan file created; existing epic `mcb-zgn3` reparented under `mcb-tnsr`;
-  dependency chain read from `bd blocked`.
+- 2026-12-12: plan file created; `mcb-zgn3` promoted to plan owner (wrapper
+  dissolved); dependency chain read from `bd blocked`.

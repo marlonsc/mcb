@@ -1,6 +1,6 @@
 # 07 — upstream dependencies
 
-Owner epic: [mcb-6fdi] (label `plano`). Component epic: [mcb-une4].
+Owner epic: [mcb-une4] (label `plano`).
 
 ## Objective and done criteria
 
@@ -28,4 +28,5 @@ the workspace builds with the locked versions.
 
 ## History
 
-- 2026-12-12: plan file created; existing epic `mcb-une4` reparented under `mcb-6fdi`.
+- 2026-12-12: plan file created; `mcb-une4` promoted to plan owner (wrapper
+  dissolved).

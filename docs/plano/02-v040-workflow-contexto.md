@@ -1,6 +1,6 @@
 # 02 — v0.4.0 workflow and context
 
-Owner epic: [mcb-skbt] (label `plano`). Component epic: [mcb-6pjx].
+Owner epic: [mcb-6pjx] (label `plano`).
 
 ## Objective and done criteria
 
@@ -32,4 +32,5 @@ merged revision.
 
 ## History
 
-- 2026-12-12: plan file created; existing epic `mcb-6pjx` reparented under `mcb-skbt`.
+- 2026-12-12: plan file created; `mcb-6pjx` promoted to plan owner (operator
+  decision: existing epics are the plan-file epics; wrapper dissolved).

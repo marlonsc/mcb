@@ -3,9 +3,9 @@
 Status: active. Owner bead: [mcb-xcgi] (docs lane `wip/mcb-xcgi`).
 Last update: 2026-12-12.
 
-This is the single versioned plan for mcb. Each component file is owned by one plan
-epic (label `plano`) and every item cites the bead that owns it. The bead is the
-playbook; this file is the index.
+This is the single versioned plan for mcb. Each component file is owned by its plan
+epic(s) (label `plano`; existing epics are reused where they exist) and every item
+cites the bead that owns it. The bead is the playbook; this file is the index.
 
 ## Operator decisions in force
 
@@ -34,12 +34,12 @@ playbook; this file is the index.
 | Plan | File | Epic |
 | --- | --- | --- |
 | 01 | [platform, architecture and technical debt](plano/01-plataforma-e-divida.md) | [mcb-c62o] |
-| 02 | [v0.4.0 workflow and context](plano/02-v040-workflow-contexto.md) | [mcb-skbt] |
-| 03 | [v0.4.1 AuthZ and AgentSession](plano/03-v041-authz-agentsession.md) | [mcb-wrib] |
-| 04 | [v0.5.0 integrated context system](plano/04-v050-sistema-contexto.md) | [mcb-tnsr] |
-| 05 | [hardening and release operations](plano/05-hardening-release-ops.md) | [mcb-utfa] |
-| 06 | [security remediation (SAST/Snyk)](plano/06-seguranca-sast-snyk.md) | [mcb-lkrv] |
-| 07 | [upstream dependencies](plano/07-dependencias-upstream.md) | [mcb-6fdi] |
+| 02 | [v0.4.0 workflow and context](plano/02-v040-workflow-contexto.md) | [mcb-6pjx] |
+| 03 | [v0.4.1 AuthZ and AgentSession](plano/03-v041-authz-agentsession.md) | [mcb-9cft] |
+| 04 | [v0.5.0 integrated context system](plano/04-v050-sistema-contexto.md) | [mcb-zgn3] |
+| 05 | [hardening and release operations](plano/05-hardening-release-ops.md) | [mcb-hf8q] |
+| 06 | [security remediation (SAST/Snyk)](plano/06-seguranca-sast-snyk.md) | [mcb-g09f], [mcb-iboq] |
+| 07 | [upstream dependencies](plano/07-dependencias-upstream.md) | [mcb-une4] |
 | 08 | [governance, docs and roadmap](plano/08-governanca-docs-roadmap.md) | [mcb-buat] |
 
 ## Reused owners and assets
