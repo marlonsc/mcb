@@ -11,7 +11,7 @@ dispositions are recorded, and the remaining external items have a named owner.
 ## Queue
 
 - [mcb-xcgi] (P1) Docs: single plan and bead organization for mcb (this lane,
-  `wip/mcb-xcgi`).
+  `wip/mcb-xcgi`, draft PR #293).
 - [mcb-xcgi.1] (P2) Reconcile old mcb plans (2026-12-12): inventory, sha256, verdict,
   summary per item.
 - [mcb-mk5o] (P2, bug) ROADMAP defect: duplicate v0.4.0 sections conflate released
@@ -66,6 +66,8 @@ dispositions are recorded, and the remaining external items have a named owner.
 
 ## History
 
+- 2026-12-12: draft PR #293 opened for `wip/mcb-xcgi` with the keyring credential;
+  CI checks running on the PR head.
 - 2026-12-12: lane committed as `5feff7100` and pushed to `origin/wip/mcb-xcgi`;
   PR creation blocked by the forge token. Sweep checkpoints:
   `refs/wip/checkpoint/sweep/mcb-2795e244` (primary) and
