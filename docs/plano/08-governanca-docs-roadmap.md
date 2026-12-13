@@ -49,7 +49,8 @@ dispositions are recorded, and the remaining external items have a named owner.
   decision, not an agent repair. Reported by `gc mail send human` (`gc-wisp-4b3c4z`).
 - **Gas City config malformed (fixed 2026-12-12 20:53)**: `~/gc/city.toml:888`
   declared `rigs.imports` twice; `gc mail` and `ai-hub wip save` failed while loading
-  it. Owner: Gas City config (operator); fixed by its owner. Never edited from this lane.
+  it. Owner: Gas City config (operator); fixed by its owner. Never edited from this
+  lane.
 - **mise skew**: the shell default mise is 2026.10.3 while the workspace requires
   2026.12.1; `git push` inside `ai-hub wip save` fails unless
   `~/.local/share/mise/installs/github-jdx-mise/2026.12.1/bin` is prepended to PATH.
