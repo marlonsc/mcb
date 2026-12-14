@@ -7,9 +7,10 @@ SPDX-License-Identifier: MIT
 
 from __future__ import annotations
 
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from flext_core import install_lazy_exports
+from flext_core import build_lazy_import_map, install_lazy_exports
 
 if TYPE_CHECKING:
     from mcb_scripts import docs, qlty
@@ -51,23 +52,32 @@ __all__: tuple[str, ...] = (
     "s",
 )
 
-_LAZY_IMPORTS: dict[str, str | tuple[str, str]] = {
-    "McbResult": ".result",
-    "McbScriptsBaseCommandSettings": ".core",
-    "McbScriptsBaseSettings": ".core",
-    "McbScriptsConstants": ".constants",
-    "McbScriptsQltyCategory": ".constants",
-    "McbScriptsService": ".service",
-    "McbScriptsSettings": ".settings",
-    "McbScriptsSeverity": ".constants",
-    "McbService": ".core",
-    "c": ".constants",
-    "configure_logging": ".core",
-    "docs": ".docs",
-    "get_logger": ".core",
-    "qlty": ".qlty",
-    "r": ".core",
-    "s": ".service",
-}
+_LAZY_IMPORTS = MappingProxyType(
+    build_lazy_import_map(
+        MappingProxyType({
+            ".constants": (
+                "McbScriptsConstants",
+                "McbScriptsQltyCategory",
+                "McbScriptsSeverity",
+                "c",
+            ),
+            ".core": (
+                "McbScriptsBaseCommandSettings",
+                "McbScriptsBaseSettings",
+                "McbService",
+                "configure_logging",
+                "get_logger",
+                "r",
+            ),
+            ".docs": ("docs",),
+            ".qlty": ("qlty",),
+            ".result": ("McbResult",),
+            ".service": ("McbScriptsService", "s"),
+            ".settings": ("McbScriptsSettings",),
+        }),
+        alias_groups=MappingProxyType({}),
+        sort_keys=False,
+    ),
+)
 
 install_lazy_exports(__name__, globals(), _LAZY_IMPORTS, public_exports=__all__)

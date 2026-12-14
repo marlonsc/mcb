@@ -7,10 +7,18 @@ SPDX-License-Identifier: MIT
 
 from __future__ import annotations
 
-from flext_core import install_lazy_exports
+from types import MappingProxyType
+
+from flext_core import build_lazy_import_map, install_lazy_exports
 
 __all__: tuple[str, ...] = ()
 
-_LAZY_IMPORTS: dict[str, str | tuple[str, str]] = {}
+_LAZY_IMPORTS = MappingProxyType(
+    build_lazy_import_map(
+        MappingProxyType({}),
+        alias_groups=MappingProxyType({}),
+        sort_keys=False,
+    ),
+)
 
 install_lazy_exports(__name__, globals(), _LAZY_IMPORTS, public_exports=__all__)
