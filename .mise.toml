@@ -1,63 +1,64 @@
 # @flext-generated: continuous
 # @flext-owner: flext-infra/config/codegen.yaml + flext-infra/src/flext_infra/templates/project/base/.mise.toml.j2
 # @flext-adjust: edit the owner configuration or template; never this projection
-# @flext-regenerate: make gen
+# @flext-regenerate: make check
 # === SECTION: header (managed) ===
 # Source: template (base/.mise.toml.j2)
 # Free: no
 # End SECTION: header
-# NOTE: mise carries the Python runtime and native tools from the config SSOT.
-# Python dependency declarations remain owned by pyproject.toml. Tools are declared
-# `latest`; only `make upg` resolves them and writes the committed mise.lock.
-# Setup installs frozen from that lock and never re-resolves.
+# NOTE: mise carries itself, the Python runtime and the native tools from the
+# config SSOT. The official installer supplies the acquisition executable; the
+# declared self entry is provisioned from the committed lock before anything
+# else runs. Later execution resolves that entry through native Mise. Python
+# dependency declarations remain owned by pyproject.toml. Tools are declared
+# `latest`; only `make upg` bumps them: native `mise lock --bump --dry-run
+# --json` names the tools whose version changed, and only those are locked into
+# the committed mise.lock. Setup installs the committed locks and never writes
+# them; a lock whose self entry is missing stops setup with the upgrade remedy.
+
+# The pinned release is the floor of the shared acquisition executable.
+min_version = "2026.12.1"
 
 # === SECTION: settings (managed) ===
-# Source: config:codegen.toolchain.mise_lockfile / mise_locked / mise_lockfile_platforms /
+# Source: config:codegen.toolchain.mise_lockfile / mise_activate_aggressive / mise_lockfile_platforms /
 #         dependency_cooldown_days (one fleet supply-chain cooldown, operator 2026-10-01)
 [settings]
-minimum_release_age = "7d"
+minimum_release_age = "10d"
 lockfile = true
-locked = true
-lockfile_platforms = ["linux-x64", "linux-x64-musl", "linux-arm64", "macos-x64", "macos-arm64", "windows-x64"]
+# Project-selected tools precede inherited host paths through native Mise policy.
+activate_aggressive = true
+# The mise release moves only through mise.lock (`make upg`); a newer release
+# notice is not actionable here and only adds noise to every command.
+disable_update_warning = true
+# Native attestation absence is distinct from an API failure. API failures
+# remain fatal; locked installs may reuse the existing lock and checksums.
+provenance_api_failures_fatal = true
+locked_verify_provenance = false
+lockfile_platforms = ["linux-x64", "linux-x64-musl", "macos-arm64", "windows-x64"]
 [settings.python]
 compile = false
-[settings.npm]
-# Aube replays the locked dependency graph. Only the configured ast-grep
-# package is approved below to run its native binary-selection lifecycle.
-package_manager = "aube"
-[tool_config]
-locked = true
 # End SECTION: settings
 
 # === SECTION: tools (managed) ===
-# Source: config:python_version, config:codegen.scaffold.project.dev native toolchain floors
-#         (kubectl_version, helm_version, kind_version, taplo_version, ast_grep_selector/ast_grep_version,
-#          gitleaks_version, scc_selector/scc_version, kubeconform_version, qlty_selector/qlty_version,
-#          node_version, jscpd_selector/jscpd_version,
-#          prettier_selector/prettier_version, waza_selector/waza_version/waza_version_prefix,
-#          go_version, make_version)
+# Source: config:python_version + config:codegen.toolchain mise_selector /
+#         mise_version (the self-managed mise entry) + toolchain.tools entries
+#         (name, selector, version, version_prefix, form; entry order is the
+#         projection order, form fixes the rendered shape)
 [tools]
 python = "3.13"
-uv = "latest"
-# Native toolchain (single source: Infra.codegen.toolchain in codegen.yaml).
-kubectl = "latest"
-helm = "latest"
-kind = "latest"
-direnv = "latest"
-taplo = "latest"
-"npm:@ast-grep/cli" = { version = "latest", allow_builds = ["@ast-grep/cli"] }
-gitleaks = "latest"
+# Mise interprets the self entry and its lock; Make never parses release assets.
+"github:jdx/mise" = "2026.12.1"
+# Native toolchain (single source: Infra.codegen.toolchain.tools in codegen.yaml).
+"uv" = "latest"
+"github:direnv/direnv" = { version = "latest", bin = "direnv" }
+"taplo" = "latest"
+"aqua:ast-grep/ast-grep" = "latest"
+"gitleaks" = "latest"
 "aqua:boyter/scc" = "latest"
-kubeconform = "latest"
-node = "latest"
-"npm:prettier" = "3.5.3"
-go = "latest"
-make = "latest"
-[tools."github:qltysh/qlty"]
-version = "latest"
-[tools."github:kucherenko/jscpd"]
-version = "5.3.3"
-[tools."github:microsoft/waza"]
-version = "latest"
-version_prefix = "v"
+"github:qltysh/qlty" = { version = "latest" }
+"github:kucherenko/jscpd" = { version = "latest" }
+"github:microsoft/waza" = { version = "latest", version_prefix = "v" }
+"aqua:j178/prek" = "latest"
+"gh" = "latest"
+"github:marlon-costa-dc/beads" = { version = "1.3.4-dc.1", bin = "bd" }
 # End SECTION: tools
