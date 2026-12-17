@@ -74,7 +74,7 @@ dev = [
   "mkdocstrings-python>=2.0.9",
   "editables>=0.6",
   "pymdown-extensions",
-  "pyrefly>=1.2.0,<1.5",
+  "pyrefly>=1.2.0,<1.6",
   "pytest>=9.1.1",
   "hypothesis",
   "pytest-asyncio",
