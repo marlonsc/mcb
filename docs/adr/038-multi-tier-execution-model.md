@@ -812,9 +812,9 @@ Merge Conflict Avoidance:
 
 - If main has moved ahead, rebase worktree branch before merge:
 
-  ```text
-  git rebase origin/main
-  ```
+    ```text
+    git rebase origin/main
+    ```
 
 - If conflicts, operator decides: resolve manually (RequestChanges) or reject
   (AutoRevert).
@@ -852,9 +852,9 @@ Strategy 2: ManualReview
 - Human operator decides next step
 - Operator reviews error, code, logs
 - Three options:
-  1. **Retry**: Re-run agents from Executing
-  2. **Fix**: Modify code manually, resubmit
-  3. **Abort**: Reject and rollback
+    1. **Retry**: Re-run agents from Executing
+    2. **Fix**: Modify code manually, resubmit
+    3. **Abort**: Reject and rollback
 - Used for policy failures, merge conflicts, unclear errors
 - Operator overhead: ~10-30 minutes per incident
 

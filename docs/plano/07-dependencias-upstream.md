@@ -1,5 +1,15 @@
 # 07 — upstream dependencies
 
+<!-- TOC START -->
+
+- [Objective and done criteria](#objective-and-done-criteria)
+- [Queue](#queue)
+- [Backlog](#backlog)
+- [External dependencies and decisions](#external-dependencies-and-decisions)
+- [History](#history)
+
+<!-- TOC END -->
+
 Owner epic: [mcb-une4] (label `plano`).
 
 ## Objective and done criteria

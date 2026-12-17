@@ -24,6 +24,7 @@ def find_md_files(root_dir: str, exclude_dirs: set[str] | None = None) -> list[s
 
     Returns:
         The resulting ``list[str]``.
+
     """
     if exclude_dirs is None:
         exclude_dirs = {".git", "fixtures", "node_modules", "target", "generated"}
@@ -51,6 +52,7 @@ def extract_links(content: str) -> list[tuple[str, str]]:
 
     Returns:
         The resulting ``list[tuple[str, str]]``.
+
     """
     # Strip HTML comments to avoid false positives in templates
     content = re.sub(r"<!--.*?-->", "", content, flags=re.DOTALL)

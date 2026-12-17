@@ -310,6 +310,7 @@ def get_strategy(rule_id: str) -> McbScriptsFixStrategy | None:
 
     Returns:
         The resulting ``McbScriptsFixStrategy | None``.
+
     """
     # Rule ID might be "qlty:similar-code" or just "similar-code"
     short = rule_id.rsplit(":", maxsplit=1)[-1]

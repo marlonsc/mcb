@@ -33,6 +33,7 @@ def create_adr(root: Path, title: str, status: str, *, dry_run: bool = False) ->
         ValueError: If ADR title must be nonempty and contain one line; or if Invalid
             ADR status; or if ADR template must contain each declared slot once; or if
             ADR title must contain an ASCII letter or digit.
+
     """
     if not title.strip() or "\n" in title or "\r" in title:
         msg = "ADR title must be nonempty and contain one line"

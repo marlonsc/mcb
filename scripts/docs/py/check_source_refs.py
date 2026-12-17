@@ -11,9 +11,9 @@ import os
 import re
 from pathlib import Path
 
-from flext_cli import cli
+from flext_cli import cli, m
+from flext_core import p
 
-from flext_core import m, p
 from mcb_scripts.core import McbScriptsBaseSettings, get_logger, r
 from mcb_scripts.docs import utils
 from mcb_scripts.settings import McbScriptsSettings
@@ -28,7 +28,7 @@ class CheckSourceRefsSettings(McbScriptsBaseSettings):
 
 
 def _check_files(
-    docs_dir: str,
+    docs_dir: Path,
     project_root: Path,
 ) -> tuple[list[tuple[str, str]], int, list[str]]:
     issues: list[tuple[str, str]] = []
@@ -38,7 +38,7 @@ def _check_files(
     # docs/adr is an immutable decision record: its source refs describe the
     # architecture as it was WHEN the ADR was written — history, not living
     # docs to validate against the current tree.
-    md_files = utils.find_md_files(docs_dir, exclude_dirs={"adr"})
+    md_files = utils.find_md_files(str(docs_dir), exclude_dirs={"adr"})
 
     for filepath in md_files:
         rel_filepath = os.path.relpath(filepath, project_root)
@@ -58,7 +58,7 @@ def _check_files(
             if " " in ref or "(" in ref or "::" in ref or "..." in ref:
                 continue
 
-            target = os.path.join(project_root, ref.rstrip("/"))
+            target = project_root / ref.rstrip("/")
             if not Path(target).exists() and not Path(target + ".rs").exists():
                 issues.append((rel_filepath, ref))
 
@@ -70,12 +70,13 @@ def run(settings: CheckSourceRefsSettings) -> p.Result[int]:
 
     Returns:
         The resulting ``p.Result[int]``.
+
     """
     project_root = Path(settings.root).resolve()
     if settings.root == Path():
         project_root = utils.get_project_root()
 
-    docs_dir = os.path.join(project_root, str(McbScriptsSettings().docs_dir))
+    docs_dir = project_root / str(McbScriptsSettings().docs_dir)
 
     if not Path(docs_dir).exists():
         return r[int].fail(f"docs directory not found at {docs_dir}")
@@ -100,16 +101,19 @@ def run(settings: CheckSourceRefsSettings) -> p.Result[int]:
 
 
 def main() -> None:
+    """Provide ``main``."""
     app = cli.create_app_with_common_params(
         name="check-source-refs",
         help_text="Check broken source references in docs.",
     )
     cli.register_result_command(
         app,
-        name="run",
-        help_text="Check broken source references in documentation.",
-        model_cls=CheckSourceRefsSettings,
-        handler=run,
+        route=m.Cli.ResultCommandRoute(
+            name="run",
+            help_text="Check broken source references in documentation.",
+            model_cls=CheckSourceRefsSettings,
+            handler=run,
+        ),
     )
     cli.finalize_result(cli.execute_app(app, prog_name="check-source-refs"))
 

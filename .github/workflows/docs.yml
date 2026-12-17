@@ -5,8 +5,6 @@ name: Docs
   push:
     branches:
       - main
-      - 0.12.0-dev
-      - 0.20.0-dev
       - develop
     paths:
       - "docs/**"
@@ -14,19 +12,23 @@ name: Docs
       - "pyproject.toml"
 
       - ".github/workflows/docs.yml"
-  workflow_dispatch:
+  workflow_dispatch: {}
 
 permissions: {}
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
   docs-quality:
     name: docs-quality
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    # Why: a newer push to the same branch makes this proof obsolete, so it is
+    # cancelled. The group holds only this job: a started deploy, when the site
+    # is published, sits in its own non-cancelling group and always finishes.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
+    # packages: read only for distributions declared in codegen
+    # ci_package_registry_read: make check resolves their GitHub Packages.
     permissions:
       contents: read
     # Why: GitHub-hosted runners share egress IPs, so the unauthenticated
@@ -40,21 +42,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          submodules: false
+          submodules: recursive
           fetch-depth: 0
+          persist-credentials: false
 
       # Why: a cold runner re-downloaded every locked Mise tool
       # (go included) on every Docs run, and a network blip failed setup. The
       # cache is content-addressed by the committed locks, so a warm cache is
       # always valid for the same lock and can never hide a finding; it only
       # removes the cold download of the pinned tarballs.
+      # Why: the cache keeps Mise's installs and downloads but never its shims.
+      # A restored shim points at the Mise binary of an earlier run, which Mise
+      # treats as unmanaged ("not replacing unmanaged file in shims directory",
+      # one warning per tool); Mise regenerates the shims from mise.lock.
+      # The key is the content hash of the locks that decide what is
+      # installed: one immutable entry per lock state, never one per run, so
+      # duplicate generations never consume the repository cache quota.
+      # Only that exact key restores. A prefix fallback restored the previous
+      # lock state, whose superseded installs and wheels the next save kept:
+      # the entry grew with every lock change until its restore filled the
+      # runner disk. A lock change
+      # installs cold and saves exactly the new state.
       - name: Restore tool caches
         id: tool-cache
         uses: actions/cache/restore@v6
         with:
           path: |
             __pycache__
-            .mypy_cache
             .pytest_cache
             .ruff_cache
             .pyrefly_cache
@@ -62,9 +76,8 @@ jobs:
             .hypothesis
             ~/.cache/uv
             ~/.local/share/mise
-          key: ${{ runner.os }}-3.13-tools-${{ hashFiles('uv.lock', 'mise.lock', 'pyproject.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-3.13-tools-
+            !~/.local/share/mise/shims
+          key: ${{ runner.os }}-3.13-tools-${{ hashFiles('uv.lock', 'mise.lock', 'pyproject.toml', '.mise.toml') }}
 
 
       - name: Sync workspace toolchain
@@ -73,12 +86,18 @@ jobs:
       # Why: save on every outcome — including a failing gate — so the next run
       # starts warm. Only written when the restore missed.
       - name: Save tool caches
-        if: ${{ always() && steps.tool-cache.outputs.cache-hit != 'true' }}
+        # Native cache action access mode remains authoritative before upload.
+        # Only branch pushes and explicit dispatch publish. A pull request
+        # restores only: its entry is scoped to refs/pull/N/merge, visible to no
+        # other ref, so saving it stored one ~700 MB copy of the same lock state
+        # per PR until the repository quota evicted the integration branch's
+        # entry. An exact hit already holds this lock state: save only on a miss.
+        if: >-
+          ${{ always() && !cancelled() && steps.tool-cache.outcome == 'success' && steps.tool-cache.outputs.cache-hit != 'true' && steps.tool-cache.outputs.cache-primary-key != '' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')) || github.event_name == 'workflow_dispatch') }}
         uses: actions/cache/save@v6
         with:
           path: |
             __pycache__
-            .mypy_cache
             .pytest_cache
             .ruff_cache
             .pyrefly_cache
@@ -86,20 +105,27 @@ jobs:
             .hypothesis
             ~/.cache/uv
             ~/.local/share/mise
-          key: ${{ runner.os }}-3.13-tools-${{ hashFiles('uv.lock', 'mise.lock', 'pyproject.toml') }}
+            !~/.local/share/mise/shims
+          key: ${{ steps.tool-cache.outputs.cache-primary-key }}
 
 
-      - name: Generation drift (blocking)
-        run: |
-          make gen
-          make verify-clean
+      - name: Build site
+        run: make build
 
-      - name: Docs lifecycle (blocking)
-        run: make docs
+      # One check per run, on the tree the site was built from. The primary
+      # phase is the only checker phase CI runs; the complete phase is the
+      # operator-reserved on-demand local form and is never a CI step
+      # (operator 2026-12-01).
+      - name: make check (blocking)
+        run: make check
 
-      # The preceding generation check cannot see changes made by make docs.
-      - name: Verify docs byte-identical repository
-        run: make verify-clean
+      # The site artifact exists only to feed deploy on main; an integration
+      # push proves the build and uploads nothing.
+      - name: Upload site artifact
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: .reports/docs/site
 
       # Failure diagnostics execute only after the original Make step has
       # already propagated its exact status to Actions.
@@ -108,13 +134,13 @@ jobs:
         run: |
           set -eu
           for report_root in .reports apps; do
-            if [ -d "$report_root" ]; then
-              find "$report_root" \
-                \( -path '*/audit-summary.json' -o -path '*/audit-report.md' -o -path '*/validate-summary.json' -o -path '*/validate-report.md' \) \
+            if [ -d "${report_root}" ]; then
+              find "${report_root}" \
+                \( -path '*/audit-summary.json' -o -path '*/audit-report.md' -o -path '*/validate-summary.json' -o -path '*/validate-report.md' -o -path '*/build-summary.json' -o -path '*/build-report.md' \) \
                 -type f -exec sh -eu -c '
                   for report_file do
-                    printf "::group::%s\n" "$report_file"
-                    tail -n 80 "$report_file"
+                    printf "::group::%s\n" "${report_file}"
+                    cat "${report_file}"
                     printf "::endgroup::\n"
                   done
                 ' sh {} +
@@ -126,108 +152,49 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: docs-reports
-          # Structured docs reports only — omit raw docs log trees that may carry
-          # env-derived secrets from setup/docs phases.
+          # Structured docs and check reports only — omit raw log trees that may carry
+          # env-derived secrets from lifecycle commands.
           path: |
             .reports/**/audit-summary.json
             .reports/**/audit-report.md
             .reports/**/validate-summary.json
             .reports/**/validate-report.md
+            .reports/**/build-summary.json
+            .reports/**/build-report.md
             apps/*/.reports/**/audit-summary.json
             apps/*/.reports/**/audit-report.md
             apps/*/.reports/**/validate-summary.json
             apps/*/.reports/**/validate-report.md
+            apps/*/.reports/**/build-summary.json
+            apps/*/.reports/**/build-report.md
+            .reports/gates/**/check/**/*.sarif
+            .reports/gates/**/check/**/*.md
           if-no-files-found: error
           # The allowlisted reports live under hidden .reports directories.
           # upload-artifact excludes hidden paths unless this is explicit.
           include-hidden-files: true
           retention-days: 7
 
-  build:
-    name: build
-    needs: docs-quality
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    # Why: same authenticated toolchain and docs-source resolution as docs-quality.
-    env:
-      GITHUB_TOKEN: ${{ github.token }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          submodules: false
-          fetch-depth: 0
-
-      # Why: same cold-download protection as the docs-quality job.
-      - name: Restore tool caches
-        id: tool-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            __pycache__
-            .mypy_cache
-            .pytest_cache
-            .ruff_cache
-            .pyrefly_cache
-            .benchmarks
-            .hypothesis
-            ~/.cache/uv
-            ~/.local/share/mise
-          key: ${{ runner.os }}-3.13-tools-${{ hashFiles('uv.lock', 'mise.lock', 'pyproject.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-3.13-tools-
-
-
-      - name: Sync workspace toolchain
-        run: make setup
-      - name: Save tool caches
-        if: ${{ always() && steps.tool-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            __pycache__
-            .mypy_cache
-            .pytest_cache
-            .ruff_cache
-            .pyrefly_cache
-            .benchmarks
-            .hypothesis
-            ~/.cache/uv
-            ~/.local/share/mise
-          key: ${{ runner.os }}-3.13-tools-${{ hashFiles('uv.lock', 'mise.lock', 'pyproject.toml') }}
-
-
-      - name: Build site
-        run: make docs
-
-      - name: Verify byte-identical repository
-        run: make verify-clean
-
-      # Pages configure/upload exist only to feed deploy on main. Running them on
-      # every integration push fails closed when Pages is unset and is wasted
-      # work when deploy is skipped (deploy already gates on refs/heads/main).
-      - name: Configure Pages
-        if: github.ref == 'refs/heads/main'
-        uses: actions/configure-pages@v6
-
-      - name: Upload site artifact
-        if: github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: .reports/docs/site
-
   deploy:
     name: deploy
-    needs: build
+    needs: docs-quality
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # A running publication to Pages is never cancelled; a newer one waits.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
+      # Configure Pages reads the Pages REST endpoint, which rejects a token
+      # without Pages write ("Resource not accessible by integration"); only
+      # this job, which runs no project code, holds it.
       pages: write
       id-token: write
     steps:
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5

@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import shutil
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
 
+from flext_cli import p as cli_p, u
+from flext_core import FlextResult, p
 from kubernetes_validate import (
     InvalidSchemaError,
     SchemaNotFoundError,
@@ -24,7 +25,6 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.error import YAMLError
 
-from flext_core import FlextResult, p
 from mcb_scripts.core import get_logger
 from mcb_scripts.qlty.model import McbScriptsSarifIssue, McbScriptsSeverity
 from mcb_scripts.qlty.report import McbScriptsAnalysisReport, analyze_issues
@@ -61,25 +61,29 @@ class _CommentedMapView(Protocol):
 
     @property
     def lc(self) -> _LineColumnIndex:
-        """Return the line/column index."""
+        """Line/column index."""
         ...
 
 
-class _ResourceValidator(Protocol):
-    """Typed view over ``kubernetes_validate.validate_resource``."""
+def _validate_resource(
+    resource: dict[str, YamlNode],
+    filename: str,
+    version: str,
+) -> int:
+    """Validate one rendered manifest against the Kubernetes schema.
 
-    def __call__(
-        self,
-        resource: object,
-        filename: str,
-        version: str,
-        *,
-        strict: bool,
-        quiet: bool,
-        no_warn: bool,
-    ) -> int:
-        """Validate one rendered manifest against the Kubernetes schema."""
-        ...
+    Returns:
+        The native validator result.
+
+    """
+    return validate_resource(
+        resource,
+        filename,
+        version,
+        strict=False,
+        quiet=True,
+        no_warn=True,
+    )
 
 
 KUSTOMIZE_FILES = frozenset({
@@ -126,6 +130,7 @@ def discover_targets(root: Path) -> list[McbScriptsGitOpsTarget]:
 
     Returns:
         The resulting ``list[McbScriptsGitOpsTarget]``.
+
     """
     if not root.exists():
         return []
@@ -194,6 +199,7 @@ def analyze(root: Path) -> p.Result[McbScriptsAnalysisReport]:
 
     Returns:
         The resulting ``p.Result[McbScriptsAnalysisReport]``.
+
     """
     issues = policy_issues(root) + rendered_issues(root)
     return analyze_issues(issues)
@@ -230,6 +236,7 @@ def rendered_issues(root: Path, threads: int = 4) -> list[McbScriptsSarifIssue]:
 
     Returns:
         The resulting ``list[McbScriptsSarifIssue]``.
+
     """
     targets = discover_targets(root)
     if not targets:
@@ -259,6 +266,7 @@ def _render_and_validate(target: McbScriptsGitOpsTarget) -> list[McbScriptsSarif
 
     Returns:
         The resulting ``list[McbScriptsSarifIssue]``.
+
     """
     outcome = cached_render(target)
     if outcome.issue is not None:
@@ -290,13 +298,10 @@ def _render_and_validate(target: McbScriptsGitOpsTarget) -> list[McbScriptsSarif
         line_value = mapping.get("__line__")
         line = line_value if isinstance(line_value, int) else idx + 1
         try:
-            cast("_ResourceValidator", validate_resource)(
-                document,
+            _validate_resource(
+                mapping,
                 str(target.path),
                 DEFAULT_KUBE_VERSION,
-                strict=False,
-                quiet=True,
-                no_warn=True,
             )
         except (ValidationError, InvalidSchemaError, SchemaNotFoundError) as exc:
             issues.append(
@@ -317,6 +322,7 @@ def cached_render(target: McbScriptsGitOpsTarget) -> McbScriptsRenderOutcome:
 
     Returns:
         The resulting ``McbScriptsRenderOutcome``.
+
     """
     cache_key = render_cache_key(target)
     cache_path = CACHE_DIR / f"{cache_key}.yaml"
@@ -342,11 +348,22 @@ def render_cache_key(target: McbScriptsGitOpsTarget) -> str:
     return hasher.hexdigest()
 
 
+def _run_renderer(cmd: list[str]) -> p.Result[cli_p.Cli.CommandOutput]:
+    """Run the declared renderer through the CLI process owner.
+
+    Returns:
+        Captured output and process outcome, or the launch failure.
+
+    """
+    return u.Cli.run_raw(cmd, timeout=60)
+
+
 def _render_target(target: McbScriptsGitOpsTarget) -> McbScriptsRenderOutcome:
     """Run helm template or kustomize build for a target.
 
     Returns:
         The resulting ``McbScriptsRenderOutcome``.
+
     """
     if target.kind == "helm":
         tool, args = "helm", ["template", str(target.path)]
@@ -378,27 +395,19 @@ def _render_target(target: McbScriptsGitOpsTarget) -> McbScriptsRenderOutcome:
             ),
         )
     cmd = [executable, *args]
-
-    try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=60,
-            shell=False,
-        )
-    except FileNotFoundError:
+    rendered = _run_renderer(cmd)
+    if rendered.failure:
         return McbScriptsRenderOutcome(
             None,
             _issue(
-                "gitops:tool-missing",
-                f"{target.kind} CLI not installed; target cannot be validated",
+                "gitops:render-failed",
+                f"{target.kind} render failed: {rendered.error}",
                 target.path,
                 1,
             ),
         )
-    except subprocess.TimeoutExpired:
+    output = rendered.value
+    if output.outcome.timed_out:
         return McbScriptsRenderOutcome(
             None,
             _issue(
@@ -408,18 +417,17 @@ def _render_target(target: McbScriptsGitOpsTarget) -> McbScriptsRenderOutcome:
                 1,
             ),
         )
-
-    if result.returncode != 0:
+    if output.outcome.raw_return_code != 0:
         return McbScriptsRenderOutcome(
             None,
             _issue(
                 "gitops:render-failed",
-                f"{target.kind} render failed: {result.stderr.strip()}",
+                f"{target.kind} render failed: {output.stderr.strip()}",
                 target.path,
                 1,
             ),
         )
-    return McbScriptsRenderOutcome(result.stdout, None)
+    return McbScriptsRenderOutcome(output.stdout, None)
 
 
 def _yaml_files(root: Path) -> list[Path]:

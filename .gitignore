@@ -6,7 +6,6 @@
 !.beads/identity.toml
 
 # mise native dependency graphs
-/.mise-lock-transaction.lock
 !/.mise/
 /.mise/*
 !/.mise/locks/
@@ -24,6 +23,7 @@
 .claude/shell-snapshots/
 .claude/worktrees/
 .claude/settings.local.json.bak
+.trigger-tree/
 
 # WHITELIST: Governed agent projections (every repository role)
 !.agents/
@@ -37,10 +37,16 @@
 */.hooks.json.agents-governance.json
 .claude/*.agents-governance.json
 .gemini/*.agents-governance.json
+.gemini/settings.json
+.gemini/hooks/
 .claude/settings.local.json
+.claude/scheduled_tasks.lock
 
-# Private local config overrides
-/config/codegen-overrides.local.yaml
+# Private local config layers
+/config/*.local.yaml
+
+# Host command policy projection (runtime state, never source)
+/.moat/policy.yaml
 
 # Gas City skill projections (runtime state, never source)
 .agents/skills/.gc-skill-ownership.json
@@ -55,17 +61,29 @@
 .codex/skills/core.gc-*
 .codex/skills/gascity.*
 .codex/skills/gc.*
+.opencode/skills/.gc-skill-ownership.json
+.opencode/skills/core.gc-*
+.opencode/skills/gascity.*
+.opencode/skills/gc.*
 
 # Gas City rig runtime and lane worktrees (runtime state, never source)
 .gc/
 /worktrees/
 
-# Machine-local MCP projection (runtime state, never source)
+# Machine-local MCP projection and hooks runtime state (never source)
 /.cursor/mcp.json
+/.cursor/hooks/state/
 
 # RESIDUE: never track backups or repo-local policy copies
 *.bak
 config/build-constraints.txt
+
+# Local runtime and transient state (never source)
+/.build/
+/.runtime/
+/.test-tmp/
+/.zcode/
+/.mise-lock-transaction.lock
 
 # Aider AI data
 .aider/
@@ -118,7 +136,6 @@ fix-report.json
 *.rej
 
 # Python caches inside allowed directories
-**/.mypy_cache/
 **/.ruff_cache/
 **/.pytest_cache/
 **/.hypothesis/
@@ -199,6 +216,7 @@ fix-report.json
 **/*.bak.*
 **/*.bkp
 **/*.bkp?
+**/*.bkp.*
 **/*.backup
 **/*.orig
 **/*.md.backup
@@ -269,6 +287,7 @@ secrets.yml
 .beads-credential-key
 .worktrees/
 legado/
+.beads.gate.lock
 
 # Beads ledger identity (workspace and standalone)
 !.beads/metadata.json
@@ -285,9 +304,6 @@ legado/
 .bin/
 !/bin/
 /bin/*
-!/bin/mise
-!/bin/mise.cmd
-!/bin/mise-lock-transaction.py
 .tools/
 __pycache__/
 base.mk
@@ -296,13 +312,13 @@ base.mk
 # Derived build and tool artifacts
 __pyrefly_virtual__/
 .benchmarks/
+.archive/
 .bkp/
 .cache/
 .dolt_dropped_databases/
 .doltcfg/
 .hypothesis/
 .mimosa/
-.mypy_cache/
 .omo/
 .pylance_cache/
 .pytest_cache/
@@ -318,58 +334,60 @@ __pyrefly_virtual__/
 .venv.*/
 *.egg-info/
 _tmp_*/
-*.bak/
-*.orig/
-*.rej/
-*.swp/
+*.orig
+*.swp
 build/
 dist/
 node_modules/
+typings/
 site/
 target/
 .pyrefly_cache/
 .tox/
+venv/
 .flext-sync.lock
 .sync.lock
+.testmondata*
 .planning/
 skill-create-output/
 .debug-journal.md
 .mcp.json
 CLAUDE.local.md
+/.flext/
 
 # Tracked managed artifacts
+!requirements-infra.txt
 !.github/ci-template/
 !.github/ci-template/ci.yml
-!.github/copilot-instructions.md
 !.github/dependabot.yml
-!.github/prompts/
-!.github/prompts/flext-aggressive-scale-refactor.prompt.md
-!.github/prompts/flext-strict-jsonvalue-session-continuation.prompt.md
 !.github/scripts/
 !.github/scripts/check-beads-policy.sh
 !.github/scripts/check-cqrs-compliance.sh
 !.github/scripts/validate-git-hook.sh
-!tests/fixtures/
-!tests/fixtures/ci/
-!tests/fixtures/ci/docker/
-!tests/fixtures/ci/docker/alpine.Dockerfile
-!tests/fixtures/ci/docker/arch.Dockerfile
-!tests/fixtures/ci/docker/debian.Dockerfile
-!tests/fixtures/ci/docker/fedora.Dockerfile
-!tests/fixtures/ci/docker/ubuntu.Dockerfile
 !.github/workflows/
 !.github/workflows/ci-matrix.yml
 !.github/workflows/ci.yml
-!.github/workflows/docs.yml
-!.github/workflows/release.yml
+!config/
+!config/gitleaks-release.toml
+!config/infra.yaml
 !docs/docs_config.json
 !.qlty/
 !.qlty/qlty.toml
 !.sonarcloud.properties
+!.github/workflows/docs.yml
+!.github/workflows/release.yml
+!.github/workflows/release-plan.yml
+!tests/fixtures/
+!tests/fixtures/ci/
+!tests/fixtures/ci/docker/
+!tests/fixtures/ci/docker/ubuntu.Dockerfile
+!tests/fixtures/ci/docker/debian.Dockerfile
+!tests/fixtures/ci/docker/fedora.Dockerfile
+!tests/fixtures/ci/docker/alpine.Dockerfile
+!tests/fixtures/ci/docker/arch.Dockerfile
+!config/beads.yaml
+!conftest.py
 !.vscode/settings.json
-!config/
-!config/gitleaks-release.toml
-!bin/
 
 # Project ignore patterns (config/*.yaml ManagedArtifacts.Gitignore)
 /.archive/

@@ -10,9 +10,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from flext_cli import cli
+from flext_cli import cli, m
+from flext_core import p
 
-from flext_core import m, p
 from mcb_scripts.core import McbScriptsBaseSettings, get_logger, r
 from mcb_scripts.docs import utils
 from mcb_scripts.settings import McbScriptsSettings
@@ -41,9 +41,9 @@ def _process_links(
             continue
 
         if link.startswith("/"):
-            target = os.path.join(project_root, link.lstrip("/"))
+            target = project_root / link.lstrip("/")
         else:
-            target = os.path.normpath(os.path.join(Path(filepath).parent, link))
+            target = Path(os.path.normpath(Path(filepath).parent / link))
 
         if not Path(target).exists():
             broken_in_file.append((
@@ -57,7 +57,7 @@ def _process_links(
 
 
 def _check_files(
-    docs_dir: str,
+    docs_dir: Path,
     project_root: Path,
 ) -> tuple[list[tuple[str, str, str, str]], int, int, list[str]]:
     broken: list[tuple[str, str, str, str]] = []
@@ -65,7 +65,7 @@ def _check_files(
     checked_links = 0
     unreadable: list[str] = []
 
-    md_files = utils.find_md_files(docs_dir)
+    md_files = utils.find_md_files(str(docs_dir))
 
     for filepath in md_files:
         rel_filepath = os.path.relpath(filepath, project_root)
@@ -97,12 +97,13 @@ def run(settings: CheckLinksSettings) -> p.Result[int]:
 
     Returns:
         The resulting ``p.Result[int]``.
+
     """
     project_root = Path(settings.root).resolve()
     if settings.root == Path():
         project_root = utils.get_project_root()
 
-    docs_dir = os.path.join(project_root, str(McbScriptsSettings().docs_dir))
+    docs_dir = project_root / str(McbScriptsSettings().docs_dir)
 
     if not Path(docs_dir).exists():
         return r[int].fail(f"docs directory not found at {docs_dir}")
@@ -130,16 +131,19 @@ def run(settings: CheckLinksSettings) -> p.Result[int]:
 
 
 def main() -> None:
+    """Provide ``main``."""
     app = cli.create_app_with_common_params(
         name="check-links",
         help_text="Check broken internal links in docs.",
     )
     cli.register_result_command(
         app,
-        name="run",
-        help_text="Check broken internal links in documentation.",
-        model_cls=CheckLinksSettings,
-        handler=run,
+        route=m.Cli.ResultCommandRoute(
+            name="run",
+            help_text="Check broken internal links in documentation.",
+            model_cls=CheckLinksSettings,
+            handler=run,
+        ),
     )
     cli.finalize_result(cli.execute_app(app, prog_name="check-links"))
 

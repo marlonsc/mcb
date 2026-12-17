@@ -63,7 +63,7 @@ Durable sources this runbook routes to (never restate them here):
 Run each gate isolated with its exit code captured; nothing merges without all green.
 GitHub CI is disabled by operator decision — these gates are the only CI.
 
-```
+```text
 make gen check          # generator fixed point (never `gen WHAT=apply` by hand)
 CI=Y make check         # all gates, CI posture
 CI=N make check         # all gates, local posture

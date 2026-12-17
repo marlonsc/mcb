@@ -26,6 +26,7 @@ def reset_settings() -> Generator[Callable[[], None]]:
 
     Yields:
         Each ``Callable[[], None]``.
+
     """
 
     def _reset() -> None:
@@ -62,6 +63,7 @@ def temp_dir(tmp_path: Path) -> Path:
 
     Returns:
         The resulting ``Path``.
+
     """
     return tmp_path
 
@@ -85,6 +87,7 @@ def capture_logs_fixture() -> Generator[list[MutableMapping[str, Any]]]:
 
     Yields:
         Each ``list[MutableMapping[str, Any]]``.
+
     """
     with capture_logs() as logs:
         yield logs

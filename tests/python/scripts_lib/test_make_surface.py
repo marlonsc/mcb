@@ -7,11 +7,12 @@ SPDX-License-Identifier: MIT
 from __future__ import annotations
 
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
-from flext_cli import cli, t as flext_t
+from flext_cli import cli, p as cli_p, t as flext_t
+
+from tests.python.scripts_lib.matchers import run_command
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -30,16 +31,13 @@ def _json_dict(value: flext_t.JsonValue) -> dict[str, flext_t.JsonValue]:
     return value if isinstance(value, dict) else {}
 
 
-def _run_make(*args: str) -> subprocess.CompletedProcess[str]:
+def _run_make(*args: str) -> cli_p.Cli.CommandOutput:
     env = os.environ.copy()
     for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL"):
         env.pop(name, None)
-    return subprocess.run(
+    return run_command(
         ["make", *args],
         cwd=ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
         env=env,
     )
 
@@ -49,7 +47,7 @@ def test_help_lists_flext_public_verbs() -> None:
     result = _run_make("help", "WHAT=usage")
     combined = result.stdout + result.stderr
 
-    assert result.returncode == 0, combined
+    assert result.outcome.raw_return_code == 0, combined
     # Why (gastown): the `work` lane-lifecycle verb was removed; lanes are
     # owned by Gas City (gc sling / bead+PR closure), not make.
     verbs = [line.split()[0] for line in result.stdout.splitlines() if line.split()]
@@ -57,10 +55,11 @@ def test_help_lists_flext_public_verbs() -> None:
 
     # Script-discovered project verbs are public surface too (file SSOT:
     # scripts/<verb>/all.sh), and the full suite owns its own verb.
-    for expected in ("rust", "validate", "guard", "gitops", "test-full"):
+    for expected in ("rust", "validate", "guard", "gitops", "tests-full"):
         assert expected in verbs, f"`{expected}` missing from the public verbs"
 
 
+@pytest.mark.slow
 def test_gitops_check_executes_registered_run_command() -> None:
     # gitops is a project-owned script verb (scripts/gitops/all.sh); WHAT=all
     # answers the whole-surface selector.
@@ -68,8 +67,8 @@ def test_gitops_check_executes_registered_run_command() -> None:
     result = _run_make("gitops", "WHAT=all")
     combined = result.stdout + result.stderr
 
-    assert result.returncode == 0, combined
-    assert "GITOPS SKIP" in combined
+    assert result.outcome.raw_return_code == 0, combined
+    assert "status=SKIP" in combined
 
 
 def test_default_check_runs_conflict_marker_guard() -> None:
@@ -83,8 +82,8 @@ def test_default_check_runs_conflict_marker_guard() -> None:
         + pre_check.stderr
     )
 
-    assert default_check.returncode == 0, combined
-    assert pre_check.returncode == 0, combined
+    assert default_check.outcome.raw_return_code == 0, combined
+    assert pre_check.outcome.raw_return_code == 0, combined
     # The regenerated surface re-enters make for the hook target; the hook
     # name appears unquoted in the recursive invocation line.
     assert "pre-check" in default_check.stdout
@@ -101,21 +100,17 @@ def test_tree_is_at_generator_fixed_point() -> None:
     """Test tree is at generator fixed point."""
     result = _run_make("gen", "WHAT=check")
     combined = result.stdout + result.stderr
-    assert result.returncode == 0, combined[-2000:]
+    assert result.outcome.raw_return_code == 0, combined[-2000:]
 
 
 def _assert_make_fails(command: list[str], *, expect_unsupported: bool) -> None:
-    result = subprocess.run(
+    result = run_command(
         command,
         cwd=ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
     )
     combined = result.stdout + result.stderr
-    assert result.returncode != 0, (
-        f"{' '.join(command)}: expected failure, got {result.returncode}\n{combined}"
-    )
+    code = result.outcome.raw_return_code
+    assert code != 0, f"{' '.join(command)}: expected failure, got {code}\n{combined}"
     if expect_unsupported:
         assert "unsupported" in combined, (
             f"{' '.join(command)}: missing dispatcher rejection marker"
@@ -147,7 +142,7 @@ def test_generated_gitignore_keeps_declared_project_exceptions() -> None:
     artifact, the barrier that keeps machine config and tool output out of
     version control silently disappears.
     """
-    loaded = cli.read_yaml_file(ROOT / "config" / "managed-artifacts.yaml").unwrap()
+    loaded = cli.Yaml.safe_load_file(ROOT / "config" / "managed-artifacts.yaml")
     assert isinstance(loaded, dict), "managed-artifacts.yaml must parse to a mapping"
     manifest: dict[str, flext_t.JsonValue] = loaded
     declared: list[str] = [
@@ -197,12 +192,10 @@ def _hook_shims(tmp_path: Path) -> dict[str, Path]:
     env = os.environ.copy()
     env["GIT_CONFIG_GLOBAL"] = str(global_config)
     env["GIT_CONFIG_NOSYSTEM"] = "1"
-    hooks_dir = subprocess.run(
+    hooks_dir = run_command(
         ["git", "rev-parse", "--git-path", "hooks"],
         cwd=ROOT,
         check=True,
-        capture_output=True,
-        text=True,
         env=env,
     ).stdout.strip()
     hooks_path = (ROOT / hooks_dir).resolve()
@@ -210,22 +203,20 @@ def _hook_shims(tmp_path: Path) -> dict[str, Path]:
 
 
 def test_git_hooks_have_exactly_one_owner(tmp_path: Path) -> None:
-    """Only beads (bd hooks) may own the installed hook shims.
+    """Installed hook shims preserve the Beads delegation section.
 
-    Gas City (gc) owns the lane lifecycle and Beads owns the git hooks; the
-    installed shims must delegate to `bd hooks run`, never to a foreign
-    runner (pre-commit or a copied script), so commit gating is identical in
-    every checkout.
+    Flext setup may prepend the generated prek hook section; the Beads section
+    still delegates to `bd hooks run`, so commit gating keeps both owners.
     """
     foreign: list[str] = []
     for stage, shim in _hook_shims(tmp_path).items():
         if not shim.exists():
             foreign.append(f"{stage}: missing (run `bd hooks install`)")
             continue
-        head = shim.read_text(errors="replace")[:400]
-        if "bd hooks run" not in head:
-            lines = head.splitlines()
-            foreign.append(f"{stage}: {lines[1] if len(lines) > 1 else head!r}")
+        content = shim.read_text(errors="replace")
+        if "bd hooks run" not in content:
+            lines = content.splitlines()
+            foreign.append(f"{stage}: {lines[1] if len(lines) > 1 else content!r}")
 
     assert not foreign, "installed git hooks are not owned by beads:\n" + "\n".join(
         foreign,
@@ -248,21 +239,18 @@ def test_generated_hook_entries_are_executable_argv(tmp_path: Path) -> None:
     for stage, shim in _hook_shims(tmp_path).items():
         assert shim.is_file(), f"{stage} shim missing; run `bd hooks install`"
         assert os.access(shim, os.X_OK), f"{stage} shim is not executable: {shim}"
-        head = shim.read_text(errors="replace")[:400]
+        content = shim.read_text(errors="replace")
         # A generic `bd hooks run` accepts a shim wired to the wrong stage;
         # require the stage this file is installed as.
-        assert f"bd hooks run {stage}" in head, (
-            f"{stage} shim does not delegate to `bd hooks run {stage}`:\n{head}"
+        assert f"bd hooks run {stage}" in content, (
+            f"{stage} shim does not delegate to `bd hooks run {stage}`:\n{content}"
         )
 
-    tracked = subprocess.run(
+    tracked = run_command(
         ["git", "ls-files", "--error-unmatch", ".pre-commit-config.yaml"],
         cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
     )
-    assert tracked.returncode == 0, (
+    assert tracked.outcome.raw_return_code == 0, (
         ".pre-commit-config.yaml is a generated, tracked managed artifact of "
         "flext_infra codegen conform; it must stay version-controlled so the "
         "rendered hook catalog travels with the repository, while beads keeps "

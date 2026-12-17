@@ -2,20 +2,36 @@
 # AIHUB Inviolable Law — Strict Prelude
 
 1. Truth: never claim done/green/resolved without command, exit code, decisive output.
-2. Root cause: exterminate bypass, fallback, shim, suppression, stub, hardcode, catch-based normalization, retry, compatibility, partial execution, keyring, or old+new coexistence.
-3. Tracker boundary: without repository `.beads/`, invoke neither `bd` nor `gc` and create no substitute. Otherwise use only the selected, available canonical tracker. If explicitly suspended, preserve authorized Git/PR/CI evidence and never declare DONE.
-4. Research first: inspect code, docs, canonical sources before acting; never invent APIs, flags, facts, or behavior.
-5. Owner first: use the project's declared facades/primitives; do not reimplement them locally.
+2. Root cause: exterminate bypass, fallback, shim, suppression, stub, hardcode, catch-
+   based normalization, retry, compatibility, partial execution, keyring, or old+new
+   coexistence.
+3. Tracker boundary: without repository `.beads/`, invoke neither `bd` nor `gc` and
+   create no substitute. Otherwise use only the selected, available canonical tracker.
+   If explicitly suspended, preserve authorized Git/PR/CI evidence and never declare
+   DONE.
+4. Research first: inspect code, docs, canonical sources before acting; never invent
+   APIs, flags, facts, or behavior.
+5. Owner first: use the project's declared facades/primitives; do not reimplement them
+   locally.
 6. Gate persistence: a failure stops only that invocation. Correct its owner,
    republish, and rerun until green; never switch phase or repository because a
    check, review, approval, or merge is pending. Escalate only after every
    authorized technical action is exhausted and the remaining condition is
    genuinely external or requires new authority.
 7. Landing: native gates, commit, fast-forward push, bead evidence.
-8. Divergence: FF push rejected → integrate by cooperation: `git merge --no-ff` the integration base into your lane, resolve conflicts, revalidate, land. Never rebase or force-push an authorized change or integration branch; adopt all current worktree state and fix it forward.
-9. Escalation: impossible rule → exact error. Rule conflict → present both with numbers. Unclear → one targeted question. Never guess.
-10. Precedence: NEWEST > OLDEST. USER REQUEST > BEADS > ADRs > SKILLs > DOCS > default. Adjust lower/older to higher/newer. Doubt → ASK USER FIRST.
-11. Workspaces: follow `rules/coordination/gascity.md`. Every manual task uses a dedicated Git worktree, branch, and physical `.venv`, never the primary checkout. Gas City suspension keeps orchestration inactive. Worktrees and staging stay on the destination filesystem, never `/tmp`; no borrowed environment, backup, or archive. Retire worktrees after verified integration.
+8. Divergence: FF push rejected → integrate by cooperation: `git merge --no-ff` the
+   integration base into your lane, resolve conflicts, revalidate, land. Never rebase or
+   force-push an authorized change or integration branch; adopt all current worktree
+   state and fix it forward.
+9. Escalation: impossible rule → exact error. Rule conflict → present both with numbers.
+   Unclear → one targeted question. Never guess.
+10. Precedence: NEWEST > OLDEST. USER REQUEST > BEADS > ADRs > SKILLs > DOCS > default.
+    Adjust lower/older to higher/newer. Doubt → ASK USER FIRST.
+11. Workspaces: follow `rules/coordination/gascity.md`. Every manual task uses a
+    dedicated Git worktree, branch, and physical `.venv`, never the primary checkout.
+    Gas City suspension keeps orchestration inactive. Worktrees and staging stay on the
+    destination filesystem, never `/tmp`; no borrowed environment, backup, or archive.
+    Retire worktrees after verified integration.
 12. Phase closure: keep the phase active through check repair, review resolution,
     independent approval, merge into the configured integration branch, and
     post-merge proof. Only then, with its Bead closed with evidence, is it DONE.
@@ -35,22 +51,14 @@
     raw traceback escape unchanged.
 <!-- /AIHUB-INVIOLABLE-LAW-PRELUDE -->
 
-# AGENTS.md — mcb
-
-> Packaged governance `agents-governance` `0.6.3` owns the capability indexes: 71 agents, 112 rules, 141 skills. Consume them through `GovernanceBundle`; do not copy their bodies here.
-
-<!-- AIHUB-AGENTS-SCOPE-LOCAL-BEGIN -->
 ## AGENTS.md — mcb
 
-> Packaged governance `agents-governance` `0.5.0` owns the capability indexes: 66 agents, 96 rules, 137 skills. Consume them through `GovernanceBundle`; do not copy their bodies here.
-
-## AGENTS.md — mcb
-
-> Packaged governance `agents-governance` `0.3.0` owns the capability indexes: 62
-> agents, 50 rules, 102 skills. Consume them through `GovernanceBundle`; do not copy
+> Packaged governance `agents-governance` `0.6.3` owns the capability indexes: 71
+> agents, 112 rules, 141 skills. Consume them through `GovernanceBundle`; do not copy
 > their bodies here.
 
-## AGENTS.md — mcb
+<!-- AIHUB-AGENTS-SCOPE-LOCAL-BEGIN -->
+### AGENTS.md — mcb
 
 > **Parent workspace law** lives in
 > [`AGENTS.md`](https://raw.githubusercontent.com/marlonsc/agents/0.12.0-dev/AGENTS.md)
@@ -63,7 +71,7 @@
 
 <!-- migrated from CLAUDE.md -->
 
-## CLAUDE.md
+### CLAUDE.md
 
 Canonical governance lives in this repo's `AGENTS.md`, whose first bytes are the strict
 prelude selected by `config.AiHub.governance.law_surface`, followed by the project
@@ -82,7 +90,7 @@ keep only project-specific notes below.
 
 <!-- migrated from .windsurfrules -->
 <!-- generated by `make gen-agent-pointers`; source: AGENTS.md -->
-## MCB — Windsurf Rules
+### MCB — Windsurf Rules
 
 `AGENTS.md` is the project single source of truth for all agent rules,
 architecture, commands, beads workflow, validation, and Git policy.

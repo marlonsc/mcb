@@ -15,9 +15,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Protocol, cast
 
-from jinja2 import Environment, FileSystemLoader, StrictUndefined
-
 from flext_core import m
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 
 class _RenderableTemplate(Protocol):
@@ -33,6 +32,7 @@ def _empty_str_mapping() -> Mapping[str, str]:
 
     Returns:
         The resulting ``Mapping[str, str]``.
+
     """
     return MappingProxyType({})
 
@@ -50,6 +50,7 @@ def _declared_dir(root: Path, value: str) -> Path:
     Raises:
         FileNotFoundError: If ``not directory.is_dir()``.
         ValueError: If Docs metrics source path escapes the repository.
+
     """
     relative = Path(value)
     if relative.is_absolute() or ".." in relative.parts:
@@ -95,6 +96,7 @@ def _category(root: Path, raw: McbScriptsMetricsCategory) -> tuple[str, ...]:
 
     Returns:
         The resulting ``tuple[str, ...]``.
+
     """
     directory = _declared_dir(root, raw.root)
     names = (
@@ -110,6 +112,7 @@ def _metrics_inputs(root: Path) -> tuple[McbScriptsMetricsConfig, Path, Path, Pa
 
     Returns:
         The resulting ``tuple[McbScriptsMetricsConfig, Path, Path, Path]``.
+
     """
     config_path = root / "config/docs-metrics.toml"
     with config_path.open("rb") as source:
@@ -133,6 +136,7 @@ def _rust_stats(
     Raises:
         ValueError: If No Rust source files under; or if No Rust tests found in
             the declared source root.
+
     """
     source_files = tuple(sorted(source_root.rglob("*.rs")))
     if not source_files:
@@ -161,6 +165,7 @@ def _workspace_version(root: Path) -> str:
 
     Raises:
         TypeError: If Workspace version must be a nonempty string.
+
     """
     with (root / "Cargo.toml").open("rb") as cargo_source:
         cargo: dict[str, object] = tomllib.load(cargo_source)
@@ -178,6 +183,7 @@ def _template_environment(root: Path) -> Environment:
 
     Returns:
         The resulting ``Environment``.
+
     """
     return Environment(
         loader=FileSystemLoader(root / "docs/templates"),
@@ -193,6 +199,7 @@ def _metric_table_lines(values: tuple[tuple[str, str], ...]) -> list[str]:
 
     Returns:
         The resulting ``list[str]``.
+
     """
     label_width = max(len(label) for label, _ in values)
     value_width = max(5, *(len(value) for _, value in values))
@@ -211,6 +218,7 @@ def render_metrics(root: Path) -> str:
 
     Returns:
         The resulting ``str``.
+
     """
     config, source_root, adr_dir, module_docs_dir = _metrics_inputs(root)
     source_files, test_files, test_count, source_lines = _rust_stats(source_root)
@@ -251,6 +259,7 @@ def generate_metrics(root: Path) -> tuple[Path, bool]:
 
     Returns:
         The resulting ``tuple[Path, bool]``.
+
     """
     destination = root / "docs/generated/METRICS.md"
     content = render_metrics(root)

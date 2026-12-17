@@ -7,9 +7,10 @@ SPDX-License-Identifier: MIT
 from __future__ import annotations
 
 import shutil
-import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from flext_cli import u
 
 from mcb_scripts.core import get_logger, r
 from mcb_scripts.qlty.model import McbScriptsQltyCategory, McbScriptsSarifIssue
@@ -31,6 +32,7 @@ def _resolve_qlty() -> str | None:
 
     Returns:
         The resulting ``str | None``.
+
     """
     return shutil.which("qlty")
 
@@ -42,6 +44,7 @@ def run_qlty_check(
 
     Returns:
         The resulting ``p.Result[list[McbScriptsSarifIssue]]``.
+
     """
     output_file = output_file or McbScriptsSettings().qlty_check_sarif
     logger.info("Running qlty check --all --sarif...")
@@ -50,29 +53,23 @@ def run_qlty_check(
     if executable is None:
         return r[list[McbScriptsSarifIssue]].fail("qlty executable not found on PATH")
 
-    try:
-        result = subprocess.run(
-            [executable, "check", "--all", "--sarif"],
-            capture_output=True,
-            text=True,
-            timeout=300,
-            check=False,
-            shell=False,
-        )
-    except subprocess.TimeoutExpired:
-        return r[list[McbScriptsSarifIssue]].fail("qlty check timed out after 300s")
-    except (OSError, subprocess.SubprocessError) as exc:
+    result = u.Cli.run_raw(
+        [executable, "check", "--all", "--sarif"],
+        timeout=300,
+    )
+    if result.failure:
         return r[list[McbScriptsSarifIssue]].fail(
-            f"error running qlty check: {exc}",
-            exception=exc,
+            f"error running qlty check: {result.error}",
         )
-
-    if not result.stdout.strip():
+    output = result.value
+    if output.outcome.timed_out:
+        return r[list[McbScriptsSarifIssue]].fail("qlty check timed out after 300s")
+    if not output.stdout.strip():
         logger.info("No issues found (clean)")
         issues: list[McbScriptsSarifIssue] = []
         return r[list[McbScriptsSarifIssue]].ok(issues)
 
-    output_file.write_text(result.stdout, encoding="utf-8")
+    output_file.write_text(output.stdout, encoding="utf-8")
     logger.info("Saved SARIF to %s", output_file)
 
     parsed = parse_sarif_file(output_file)
@@ -90,6 +87,7 @@ def run_qlty_smells(
 
     Returns:
         The resulting ``p.Result[list[McbScriptsSarifIssue]]``.
+
     """
     output_file = output_file or McbScriptsSettings().qlty_smells_sarif
     logger.info("Running qlty smells --all --sarif...")
@@ -98,29 +96,23 @@ def run_qlty_smells(
     if executable is None:
         return r[list[McbScriptsSarifIssue]].fail("qlty executable not found on PATH")
 
-    try:
-        result = subprocess.run(
-            [executable, "smells", "--all", "--sarif"],
-            capture_output=True,
-            text=True,
-            timeout=300,
-            check=False,
-            shell=False,
-        )
-    except subprocess.TimeoutExpired:
-        return r[list[McbScriptsSarifIssue]].fail("qlty smells timed out after 300s")
-    except (OSError, subprocess.SubprocessError) as exc:
+    result = u.Cli.run_raw(
+        [executable, "smells", "--all", "--sarif"],
+        timeout=300,
+    )
+    if result.failure:
         return r[list[McbScriptsSarifIssue]].fail(
-            f"error running qlty smells: {exc}",
-            exception=exc,
+            f"error running qlty smells: {result.error}",
         )
-
-    if not result.stdout.strip():
+    output = result.value
+    if output.outcome.timed_out:
+        return r[list[McbScriptsSarifIssue]].fail("qlty smells timed out after 300s")
+    if not output.stdout.strip():
         logger.info("No smells found (clean)")
         issues: list[McbScriptsSarifIssue] = []
         return r[list[McbScriptsSarifIssue]].ok(issues)
 
-    output_file.write_text(result.stdout, encoding="utf-8")
+    output_file.write_text(output.stdout, encoding="utf-8")
     logger.info("Saved SARIF to %s", output_file)
 
     parsed = parse_sarif_file(output_file)

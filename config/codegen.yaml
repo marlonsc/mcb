@@ -1,0 +1,66 @@
+Infra:
+  codegen:
+    repository:
+      project:
+        package_name: mcb_scripts
+        class_stem: McbScripts
+        namespace: McbScripts
+        constant_name: mcb
+        namespace_attribute: mcb_scripts
+        alias: mcb_scripts
+        environment_prefix: MCB_
+        description: Repository-local automation helpers for MCB
+        license: MIT
+        author_name: Marlon Costa
+        author_email: marlonsc@gmail.com
+        upstream: flext_cli
+        namespace_scan_dirs: []
+        homepage: https://github.com/marlonsc/mcb
+        documentation: https://github.com/marlonsc/mcb
+        repository_root_rel: .
+        year: 2026
+      integration:
+        provider: marlonsc
+        branch: develop
+      namespace_scan_dirs: []
+      script_dispatch:
+        dispatcher: scripts/dispatch.py
+        roots:
+        - scripts
+      extra_verbs:
+      - name: rust
+        description: Rust workspace commands (WHAT=all|lint|unit|integration|doc|golden|test)
+      - name: validate
+        description: Repository validation commands (WHAT=all|quick|full)
+      - name: guard
+        description: Repository guard checks (WHAT=all)
+      - name: gitops
+        description: GitOps drift gate (WHAT=all)
+    layout:
+      project_overrides:
+        mcb-scripts:
+          keep_root_files:
+          - CODEBUDDY.md
+          - QODER.md
+          - codex.md
+          - CONVENTIONS.md
+          - ONBOARDING.md
+          - Cargo.toml
+          - Cargo.lock
+          - rust-toolchain.toml
+          - rustfmt.toml
+          - clippy.toml
+          - deny.toml
+          - nextest.toml
+          - typos.toml
+          - crates
+          - book.toml
+          - Dockerfile
+          - k8s
+          - monitoring
+          - systemd
+          - osv-scanner.toml
+          - opencode.jsonc
+          - assets
+          - experiments
+          - reports

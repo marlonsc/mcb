@@ -81,21 +81,21 @@ To achieve "gap-free" visibility, we instrument the **Edges** and the **Core**:
 
 1. **HTTP Edge (`http.rs`)**:
 
-   - **Mechanism**: `TracingFairing`.
-   - **Role**: Extracts W3C Trace Context from HTTP headers. Ensures web requests are
-     part of distributed traces.
+    - **Mechanism**: `TracingFairing`.
+    - **Role**: Extracts W3C Trace Context from HTTP headers. Ensures web requests are
+      part of distributed traces.
 
 2. **Stdio Edge / Core (`mcp_server.rs`)**:
 
-   - **Mechanism**: `#[instrument]` on `call_tool`. manual context extraction from
-     `meta`.
-   - **Role**: The "Root Span" for CLI/IDE interactions. It bridges the air-gap of Stdio
-     by reading provenance from JSON-RPC.
+    - **Mechanism**: `#[instrument]` on `call_tool`. manual context extraction from
+      `meta`.
+    - **Role**: The "Root Span" for CLI/IDE interactions. It bridges the air-gap of Stdio
+      by reading provenance from JSON-RPC.
 
 3. **Async Core (`events/tokio.rs`)**:
-   - **Mechanism**: `#[instrument]` on `publish_event`.
-   - **Role**: Traces the "fire-and-forget" background events, linking causes (tool
-     calls) to effects (indexing updates).
+    - **Mechanism**: `#[instrument]` on `publish_event`.
+    - **Role**: Traces the "fire-and-forget" background events, linking causes (tool
+      calls) to effects (indexing updates).
 
 ### 4. Technical Specifications
 

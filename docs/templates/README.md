@@ -86,24 +86,24 @@ See [Contributing Guide](../developer/CONTRIBUTING.md) for guidelines.
 
 1. **Choose appropriate category**:
 
-   - `user-guide/` - User-facing documentation
-   - `developer/` - Development guides
-   - `architecture/` - Technical architecture
-   - `operations/` - Deployment & operations
+    - `user-guide/` - User-facing documentation
+    - `developer/` - Development guides
+    - `architecture/` - Technical architecture
+    - `operations/` - Deployment & operations
 
 2. **Use the ADR renderer**:
 
-   ```bash
-   mcb-scripts adr --title "Your Decision Title" --status Proposed
-   ```
+    ```bash
+    mcb-scripts adr --title "Your Decision Title" --status Proposed
+    ```
 
 3. **Follow naming conventions**
 
 4. **Validate before committing**:
 
-   ```bash
-   make docs
-   ```
+    ```bash
+    make docs
+    ```
 
 ## 📊 Quality Standards
 

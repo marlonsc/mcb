@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import ClassVar, override
 
 from flext_core import FlextSettings, m
+
 from mcb_scripts.constants import c
 
 
@@ -39,6 +40,7 @@ class McbScriptsBaseSettings(FlextSettings):
 
         Raises:
             ValueError: If ``not custom_path.is_file()``.
+
         """
         custom_env_file = os.environ.get(c.ENV_FILE_ENV_VAR)
         if custom_env_file:

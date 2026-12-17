@@ -14,26 +14,37 @@ import pathlib
 import re
 import sys
 
+from flext_cli import cli
+
+_ARGV_WITH_PROGRAM = 2
+
 
 def extract_sql(migration_file: str) -> list[str]:
-    content = pathlib.Path(migration_file).read_text()
+    """Provide ``extract_sql``.
+
+    Returns:
+        The resulting ``list[str]``.
+
+    """
+    content = pathlib.Path(migration_file).read_text(encoding="utf-8")
 
     pattern = r'execute_unprepared\(\s*"((?:[^"\\]|\\.)*)"'
     return re.findall(pattern, content, re.DOTALL)
 
 
 def main() -> None:
-    if len(sys.argv) < 2:
-        print("Usage: extract-migration-sql.py <migration.rs>", file=sys.stderr)
+    """Provide ``main``."""
+    if len(sys.argv) < _ARGV_WITH_PROGRAM:
+        cli.print("Usage: extract-migration-sql.py <migration.rs>", error=True)
         sys.exit(1)
 
     sqls = extract_sql(sys.argv[1])
     if not sqls:
-        print("No SQL statements found", file=sys.stderr)
+        cli.print("No SQL statements found", error=True)
         sys.exit(1)
 
     for sql in sqls:
-        print(sql.strip() + ";")
+        cli.print(sql.strip() + ";")
 
 
 if __name__ == "__main__":

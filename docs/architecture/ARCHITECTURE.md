@@ -727,11 +727,15 @@ Run `make check WHAT=validate` to check compliance. The mcb-validate crate enfor
 
 Provider port traits are defined in `mcb-domain/src/ports/providers/`:
 
-| Trait | Purpose | | ------- | | | `EmbeddingProvider` | Generate vector embeddings
-from text | | `VectorStoreProvider` | Store and search vector embeddings | |
-`CacheProvider` | Caching abstraction | | `HybridSearchProvider` | Combined vector +
-keyword search | | `LanguageChunkingProvider` | Language-aware code chunking | |
-`CryptoProvider` | Encryption services | | `ConfigProvider` | Configuration access |
+| Trait | Purpose |
+| ----- | ------- |
+| `EmbeddingProvider` | Generate vector embeddings from text |
+| `VectorStoreProvider` | Store and search vector embeddings |
+| `CacheProvider` | Caching abstraction |
+| `HybridSearchProvider` | Combined vector + keyword search |
+| `LanguageChunkingProvider` | Language-aware code chunking |
+| `CryptoProvider` | Encryption services |
+| `ConfigProvider` | Configuration access |
 
 All provider port traits are defined in `mcb-domain/src/ports/providers/` (single source
 of truth per ADR-029). Implementations in `mcb-providers` import directly from

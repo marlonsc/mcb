@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT
 
 from __future__ import annotations
 
-from flext_core import FlextUtilitiesLogging, p, u
+from flext_core import m, p, u
 
 
 def configure_logging(*, json_format: bool = False) -> None:
@@ -16,7 +16,7 @@ def configure_logging(*, json_format: bool = False) -> None:
     plain key=value lines; set ``json_format=True`` (or ``MCB_LOG_JSON=1``) for
     JSON output suitable for CI aggregation.
     """
-    FlextUtilitiesLogging.configure_structlog(console_renderer=not json_format)
+    u.configure_structlog(settings=m.StructlogOptions(console_renderer=not json_format))
 
 
 def get_logger(name: str) -> p.Logger:
@@ -24,6 +24,7 @@ def get_logger(name: str) -> p.Logger:
 
     Returns:
         The resulting ``p.Logger``.
+
     """
     return u.fetch_logger(name)
 

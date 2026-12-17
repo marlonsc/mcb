@@ -29,6 +29,7 @@ def _result_to_issue(result: McbScriptsSarifResult) -> McbScriptsSarifIssue | No
 
     Returns:
         The resulting ``McbScriptsSarifIssue | None``.
+
     """
     locations = result.locations
     if not locations:
@@ -61,6 +62,7 @@ def parse_sarif_file(path: Path) -> p.Result[list[McbScriptsSarifIssue]]:
 
     Returns:
         The resulting ``p.Result[list[McbScriptsSarifIssue]]``.
+
     """
     try:
         with path.open("r", encoding="utf-8") as f:

@@ -72,18 +72,16 @@ $(info A verb exception is a declared make.admission.overrides entry in the conf
 $(error Refused: 5-minute load average $(ADMISSION_LOAD5) exceeds the admission limit $(ADMISSION_MAX_LOAD5) of '$(or $(ADMISSION_VERB),$(MAKECMDGOALS))'; run its lighter form now, or declare make.admission.overrides.<verb>.max_load5 in config/codegen.yaml (flext-infra for canonical verbs, the project for its own extra_verbs))
 endif
 endif
-# Without the user's systemd manager (no XDG_RUNTIME_DIR/bus: a container,
-# VM sandbox or session outside systemd-logind) the recipes run unscoped and
-# the caller's own cgroup bounds them (operator order 2026-12-07).
-override ADMISSION_SYSTEMD_RUN := $(if $(and $(XDG_RUNTIME_DIR),$(wildcard $(XDG_RUNTIME_DIR)/bus)),$(shell command -v systemd-run))
+override ADMISSION_SYSTEMD_RUN := $(shell command -v systemd-run)
+ifeq ($(ADMISSION_SYSTEMD_RUN),)
+$(error The run limits require systemd-run and a cgroup v2 user manager)
+endif
 export PYTHON_CPU_COUNT := $(ADMISSION_MAX_PROCESSES)
-ifneq ($(ADMISSION_SYSTEMD_RUN),)
 override SHELL := $(ADMISSION_SYSTEMD_RUN)
 # --slice-inherit nests each recipe scope inside the caller's slice, so a
 # runner's outer cgroup still bounds it (inner <= outer; operator order
 # 2026-12-05, host load fix).
 override .SHELLFLAGS := --user --scope --slice-inherit --quiet --collect --expand-environment=no -p CPUWeight=idle -p IOWeight=1 -p MemoryMax=$(ADMISSION_MEMORY_LIMIT_BYTES) -p CPUQuota=$(ADMISSION_MAX_PROCESSES)00% -- /bin/sh -c
-endif
 endif
 # End SECTION: host admission
 ifneq ($(strip $(MAKEFILES)),)
@@ -363,8 +361,10 @@ endif
 # === SECTION: verb dispatch (managed) ===
 # Source: config:make.verbs and the canonical gate vocabulary. A verb exists
 # only in the profiles it declares (make.verbs[].profiles).
-override PUBLIC_VERBS := setup upg mod check check-full lints tests tests-full tests-harness help build clean
-SCRIPT_VERBS :=
+override PUBLIC_VERBS := setup upg mod check check-full lints tests tests-full tests-harness help build clean rust validate guard gitops
+SCRIPT_VERBS := rust validate guard gitops
+
+override export WHAT := $(value WHAT)
 
 CUSTOM_MAKEFILE := $(MAKEFILE_ROOT)/custom.mk
 override FLEXT_MAKE_EMPTY :=
@@ -944,6 +944,13 @@ $(call RUN_PUBLIC_POST,$(1))
 endef
 
 
+# The declared dispatcher owns selector discovery and validation. WHAT travels
+# only as environment data, never as generated shell source or a target name.
+# It runs as a module from the project root, so its scripts package is importable.
+define _dispatch
+	@cd "$(PROJECT_ROOT)" && $(UV_RUN) python -m scripts.dispatch "$(1)"
+endef
+
 
 .PHONY: $(PUBLIC_VERBS) $(addprefix _builtin-,$(PUBLIC_VERBS))
 .PHONY: _builtin_gen_all
@@ -984,6 +991,18 @@ VERB_ARGUMENTS_build :=
 
 VERB_DESCRIPTION_clean := Remove only declared disposable resources owned by the selected target.
 VERB_ARGUMENTS_clean :=
+
+VERB_DESCRIPTION_rust := Rust workspace commands (WHAT=all|lint|unit|integration|doc|golden|test)
+VERB_ARGUMENTS_rust :=
+
+VERB_DESCRIPTION_validate := Repository validation commands (WHAT=all|quick|full)
+VERB_ARGUMENTS_validate :=
+
+VERB_DESCRIPTION_guard := Repository guard checks (WHAT=all)
+VERB_ARGUMENTS_guard :=
+
+VERB_DESCRIPTION_gitops := GitOps drift gate (WHAT=all)
+VERB_ARGUMENTS_gitops :=
 
 VERB_HELP_LINE = printf '  %-16s %s\n' '$(1)' '$(VERB_DESCRIPTION_$(1))'$(if $(strip $(VERB_ARGUMENTS_$(1))),; printf '    Inputs: %s\n' '$(VERB_ARGUMENTS_$(1))')
 # OPTIONS=Y (or HELP=Y) displays every public verb's catalog contract without
@@ -1091,13 +1110,32 @@ endif
 # before resolving anything.
 SCRIPT_VERBS_PLAIN :=
 SCRIPT_VERBS_DISPATCH :=
-SCRIPT_VERBS_ACTIVATED :=
+SCRIPT_VERBS_ACTIVATED := rust validate guard gitops
 SCRIPT_VERBS_INTERPRETER :=
 SCRIPT_VERBS_HOOKED := $(foreach v,$(filter-out $(SCRIPT_VERBS_INTERPRETER),$(SCRIPT_VERBS_ACTIVATED)),$(if $(filter pre-$(v) _custom-$(v) post-$(v),$(CUSTOM_DECLARED_TARGETS)),$(v)))
 SCRIPT_VERBS_DIRECT := $(filter-out $(SCRIPT_VERBS_HOOKED) $(SCRIPT_VERBS_INTERPRETER),$(SCRIPT_VERBS_ACTIVATED))
 SCRIPT_VERBS_ROUTED := $(SCRIPT_VERBS_HOOKED) $(SCRIPT_VERBS_INTERPRETER)
 
 
+
+$(SCRIPT_VERBS_ACTIVATED): %: _builtin_require_workspace
+	@printf '==> %s | project=%s | profile=%s\n' '$@' "$(PROJECT_ROOT)" 'standalone'
+	+@$(if $(filter Y,$(CI)),$(MISE) -C "$(RUNTIME_ROOT)" exec -- $(SELF_MAKE) _activated-$@,$(DIRENV) exec "$(PROJECT_ROOT)" $(SELF_MAKE) _activated-$@)
+.PHONY: $(addprefix _activated-,$(SCRIPT_VERBS_ACTIVATED))
+ifneq ($(strip $(SCRIPT_VERBS_DIRECT)),)
+$(addprefix _activated-,$(SCRIPT_VERBS_DIRECT)): _activated-%: _builtin-%
+$(addprefix _builtin-,$(SCRIPT_VERBS_DIRECT)): _builtin_require_environment
+endif
+ifneq ($(strip $(SCRIPT_VERBS_HOOKED)),)
+$(addprefix _activated-,$(SCRIPT_VERBS_HOOKED)): _builtin_require_environment
+endif
+ifneq ($(strip $(SCRIPT_VERBS_INTERPRETER)),)
+$(addprefix _activated-,$(SCRIPT_VERBS_INTERPRETER)): _builtin_require_interpreter
+endif
+ifneq ($(strip $(SCRIPT_VERBS_ROUTED)),)
+$(addprefix _activated-,$(SCRIPT_VERBS_ROUTED)): _activated-%:
+	$(call RUN_PUBLIC,$*)
+endif
 
 else
 $(PUBLIC_VERBS):
@@ -1702,3 +1740,14 @@ _builtin-tests-full: _builtin_tests_full_all
 _builtin-tests-harness: _builtin_tests_harness_all
 _builtin-clean: _builtin_clean_generated
 _builtin-mod: _builtin_mod_apply
+# Repository-owned script verbs route through the promoted command framework:
+# custom.mk handlers override via RUN_PUBLIC; otherwise the declared dispatcher
+# resolves the verb and its literal WHAT input through its own command registry.
+_builtin-rust: _builtin_require_environment
+	$(call _dispatch,rust)
+_builtin-validate: _builtin_require_environment
+	$(call _dispatch,validate)
+_builtin-guard: _builtin_require_environment
+	$(call _dispatch,guard)
+_builtin-gitops: _builtin_require_environment
+	$(call _dispatch,gitops)

@@ -9,9 +9,9 @@ from __future__ import annotations
 import fnmatch
 from pathlib import Path
 
-from flext_cli import cli
+from flext_cli import cli, m
+from flext_core import p
 
-from flext_core import m, p
 from mcb_scripts.core import get_logger, r
 from mcb_scripts.qlty.model import (
     McbScriptsQltyCategory,
@@ -272,6 +272,7 @@ def analyze(params: McbScriptsQltyParams) -> p.Result[str]:
 
     Returns:
         The resulting ``p.Result[str]``.
+
     """
     issues_result = _collect_all_issues(params)
     if issues_result.failure:
@@ -316,6 +317,7 @@ def main() -> None:
 
     Raises:
         SystemExit: If ``result.failure``.
+
     """
     app = cli.create_app_with_common_params(
         name="qlty",
@@ -323,10 +325,12 @@ def main() -> None:
     )
     cli.register_result_command(
         app,
-        name="analyze",
-        help_text="Analyze SARIF quality reports.",
-        model_cls=McbScriptsQltyParams,
-        handler=analyze,
+        route=m.Cli.ResultCommandRoute(
+            name="analyze",
+            help_text="Analyze SARIF quality reports.",
+            model_cls=McbScriptsQltyParams,
+            handler=analyze,
+        ),
     )
     result = cli.execute_app(app, prog_name="qlty")
     if result.failure:

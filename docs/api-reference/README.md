@@ -28,8 +28,8 @@ This section is generated from public exports and real docstrings.
 ## Surface Summary
 
 - Primary facades: `McbScriptsBaseCommandSettings`, `McbScriptsBaseSettings`,
-  `McbScriptsConstants`, `McbScriptsQltyCategory`, `McbScriptsService`,
-  `McbScriptsSettings` (+1 more)
-- Generated module pages: `9`
+  `McbScriptsConstants`, `McbScriptsModels`, `McbScriptsProtocols`,
+  `McbScriptsQltyCategory` (+5 more)
+- Generated module pages: `13`
 
 Back to [project docs](../index.md).
