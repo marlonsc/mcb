@@ -14,9 +14,14 @@ import re
 def get_project_root() -> pathlib.Path:
     """Return the absolute path to the project root.
 
-    src/mcb_scripts/docs/utils.py -> parents[3] is the repository root.
+    Editable source layouts expose the repository root three levels above this
+    module. A non-editable installation lives under site-packages, so the
+    invocation directory is the project root there.
     """
-    return pathlib.Path(__file__).resolve().parents[3]
+    source_root = pathlib.Path(__file__).resolve().parents[3]
+    if (source_root / "pyproject.toml").is_file():
+        return source_root
+    return pathlib.Path.cwd()
 
 
 def find_md_files(root_dir: str, exclude_dirs: set[str] | None = None) -> list[str]:
