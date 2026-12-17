@@ -9,10 +9,11 @@ from __future__ import annotations
 import os
 import shutil
 import stat
-import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests.python.scripts_lib.matchers import run_command
 
 ROOT = Path(__file__).resolve().parents[3]
 MCB_SH = ROOT / "scripts" / "lib" / "mcb.sh"
@@ -39,16 +40,13 @@ def test_mcb_bin_prefers_workspace_binary_over_path_binary(temp_dir: Path) -> No
     env = os.environ.copy()
     env["PATH"] = f"{path_bin_dir}:{env['PATH']}"
     command = "source scripts/lib/mcb.sh; mcb_bin"
-    result = subprocess.run(
+    result = run_command(
         ["bash", "-c", command],
         cwd=workspace,
         env=env,
-        check=False,
-        capture_output=True,
-        text=True,
     )
 
-    assert result.returncode == 0, result.stderr
+    assert result.outcome.raw_return_code == 0, result.stderr
     assert result.stdout.strip() == str(target_bin)
 
 
@@ -63,15 +61,12 @@ def test_guard_scans_mcb_validate_production_source(temp_dir: Path) -> None:
     violation = validator_src / "seeded_violation.rs"
     violation.write_text("fn violation() { todo!() }\n", encoding="utf-8")
 
-    result = subprocess.run(
+    result = run_command(
         ["bash", "scripts/lib/mcb.sh", "guard"],
         cwd=workspace,
-        check=False,
-        capture_output=True,
-        text=True,
     )
 
-    assert result.returncode == _GUARD_EXIT_VIOLATION
+    assert result.outcome.raw_return_code == _GUARD_EXIT_VIOLATION
     assert "todo!()" in result.stderr
 
 
@@ -90,16 +85,13 @@ def test_guard_fails_when_ast_grep_is_unavailable(temp_dir: Path) -> None:
     env = os.environ.copy()
     env["PATH"] = str(bin_dir)
 
-    result = subprocess.run(
+    result = run_command(
         ["bash", "scripts/lib/mcb.sh", "guard"],
         cwd=workspace,
         env=env,
-        check=False,
-        capture_output=True,
-        text=True,
     )
 
-    assert result.returncode != 0
+    assert result.outcome.raw_return_code != 0
     assert "ast-grep" in result.stderr
 
 
@@ -123,16 +115,13 @@ def test_guard_fails_when_ast_grep_invocation_breaks(temp_dir: Path) -> None:
     env = os.environ.copy()
     env["PATH"] = f"{bin_dir}:/usr/bin:/bin"
 
-    result = subprocess.run(
+    result = run_command(
         ["bash", "scripts/lib/mcb.sh", "guard"],
         cwd=workspace,
         env=env,
-        check=False,
-        capture_output=True,
-        text=True,
     )
 
-    assert result.returncode != 0
+    assert result.outcome.raw_return_code != 0
     assert "invocation failed" in result.stderr
 
 
@@ -156,16 +145,13 @@ def test_guard_accepts_successful_ast_grep_with_zero_matches(temp_dir: Path) -> 
     env = os.environ.copy()
     env["PATH"] = f"{bin_dir}:/usr/bin:/bin"
 
-    result = subprocess.run(
+    result = run_command(
         ["bash", "scripts/lib/mcb.sh", "guard"],
         cwd=workspace,
         env=env,
-        check=False,
-        capture_output=True,
-        text=True,
     )
 
-    assert result.returncode == 0, result.stderr
+    assert result.outcome.raw_return_code == 0, result.stderr
     assert "guard: clean" in result.stderr
 
 
@@ -180,18 +166,15 @@ def test_conflict_marker_guard_rejects_tracked_markers(temp_dir: Path) -> None:
         ("<" * 7) + " HEAD\nleft\n" + ("=" * 7) + "\nright\n" + (">" * 7) + " branch\n",
         encoding="utf-8",
     )
-    subprocess.run(["git", "init", "-q"], cwd=workspace, check=True)
-    subprocess.run(["git", "add", "conflicted.txt"], cwd=workspace, check=True)
+    run_command(["git", "init", "-q"], cwd=workspace, check=True)
+    run_command(["git", "add", "conflicted.txt"], cwd=workspace, check=True)
 
-    result = subprocess.run(
+    result = run_command(
         ["bash", "scripts/lib/mcb.sh", "guard"],
         cwd=workspace,
-        check=False,
-        capture_output=True,
-        text=True,
     )
 
-    assert result.returncode == _GUARD_EXIT_VIOLATION
+    assert result.outcome.raw_return_code == _GUARD_EXIT_VIOLATION
     assert "conflicted.txt" in result.stderr
 
 

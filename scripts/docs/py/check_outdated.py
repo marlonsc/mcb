@@ -11,9 +11,9 @@ import os
 import re
 from pathlib import Path
 
-from flext_cli import cli
+from flext_cli import cli, m
+from flext_core import p
 
-from flext_core import m, p
 from mcb_scripts.core import McbScriptsBaseSettings, get_logger, r
 from mcb_scripts.docs import utils
 from mcb_scripts.settings import McbScriptsSettings
@@ -68,7 +68,7 @@ def _process_lines(
 
 
 def _check_files(
-    docs_dir: str,
+    docs_dir: Path,
     project_root: Path,
 ) -> tuple[list[tuple[str, int, str, str]], int, list[str]]:
     issues: list[tuple[str, int, str, str]] = []
@@ -76,7 +76,7 @@ def _check_files(
     unreadable: list[str] = []
 
     md_files = utils.find_md_files(
-        docs_dir,
+        str(docs_dir),
         exclude_dirs={".git", "fixtures", "archive"},
     )
 
@@ -103,12 +103,13 @@ def run(settings: CheckOutdatedSettings) -> p.Result[int]:
 
     Returns:
         The resulting ``p.Result[int]``.
+
     """
     project_root = Path(settings.root).resolve()
     if settings.root == Path():
         project_root = utils.get_project_root()
 
-    docs_dir = os.path.join(project_root, str(McbScriptsSettings().docs_dir))
+    docs_dir = project_root / str(McbScriptsSettings().docs_dir)
 
     if not Path(docs_dir).exists():
         return r[int].fail(f"docs directory not found at {docs_dir}")
@@ -134,16 +135,19 @@ def run(settings: CheckOutdatedSettings) -> p.Result[int]:
 
 
 def main() -> None:
+    """Provide ``main``."""
     app = cli.create_app_with_common_params(
         name="check-outdated",
         help_text="Check outdated content in docs.",
     )
     cli.register_result_command(
         app,
-        name="run",
-        help_text="Check outdated content in documentation.",
-        model_cls=CheckOutdatedSettings,
-        handler=run,
+        route=m.Cli.ResultCommandRoute(
+            name="run",
+            help_text="Check outdated content in documentation.",
+            model_cls=CheckOutdatedSettings,
+            handler=run,
+        ),
     )
     cli.finalize_result(cli.execute_app(app, prog_name="check-outdated"))
 

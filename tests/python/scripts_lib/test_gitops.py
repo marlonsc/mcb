@@ -6,11 +6,12 @@ SPDX-License-Identifier: MIT
 
 from __future__ import annotations
 
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from flext_cli import m as cli_m, p as cli_p
+from flext_core import p, r
 
 from mcb_scripts.gitops import (
     McbScriptsGitOpsTarget,
@@ -21,7 +22,7 @@ from mcb_scripts.gitops import (
     rendered_issues,
     summarize,
 )
-from tests.python.scripts_lib._utilities.matchers import tm
+from tests.python.scripts_lib.matchers import run_command, tm
 
 ROOT = Path(__file__).resolve().parents[3]
 _VIOLATION_LINE = 10
@@ -122,16 +123,13 @@ def test_command_skips_without_using_cluster_clis() -> None:
     """Test command skips without using cluster clis."""
     command = SCRIPTS / "check" / "gitops.py"
 
-    result = subprocess.run(
+    result = run_command(
         [sys.executable, str(command), "run", "--root", str(ROOT)],
-        check=False,
-        capture_output=True,
-        text=True,
     )
 
-    assert result.returncode == 0, result.stderr
-    assert "GITOPS SKIP" in result.stdout
+    assert result.outcome.raw_return_code == 0, result.stderr
     combined = result.stdout + result.stderr
+    assert "status=SKIP" in combined
     assert "kubectl" not in combined
     assert "vault " not in combined
     assert "argocd " not in combined
@@ -155,15 +153,13 @@ spec:
 """,
     )
 
-    result = subprocess.run(
+    result = run_command(
         [sys.executable, str(command), "run", "--root", str(temp_dir)],
-        check=False,
-        capture_output=True,
-        text=True,
     )
 
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert "gitops:no-latest-image" in result.stdout
+    assert result.outcome.raw_return_code == 1, result.stdout + result.stderr
+    combined = result.stdout + result.stderr
+    assert "gitops:no-latest-image" in combined
 
 
 def test_render_cache_key_is_stable_for_same_inputs(temp_dir: Path) -> None:
@@ -198,19 +194,21 @@ def test_cached_render_writes_and_reuses_cache(
 
     calls: list[list[str]] = []
 
-    def fake_run(
-        cmd: list[str],
-        **_subprocess_kwargs: object,
-    ) -> subprocess.CompletedProcess[str]:
+    def fake_run(cmd: list[str]) -> p.Result[cli_p.Cli.CommandOutput]:
         calls.append(cmd)
-        return subprocess.CompletedProcess(
-            args=cmd,
-            returncode=0,
-            stdout=rendered,
-            stderr="",
+        return r[cli_p.Cli.CommandOutput].ok(
+            cli_m.Cli.CommandOutput(
+                outcome=cli_m.Cli.ProcessOutcome(
+                    raw_return_code=0,
+                    timed_out=False,
+                    forwarded_signal=None,
+                ),
+                stdout=rendered,
+                stderr="",
+            ),
         )
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr("mcb_scripts.gitops._run_renderer", fake_run)
     first = cached_render(target)
     second = cached_render(target)
 
@@ -255,13 +253,20 @@ def test_render_timeout_is_a_red_issue(
 
     monkeypatch.setattr("mcb_scripts.gitops.shutil.which", fake_which, raising=True)
 
-    def fake_run(
-        cmd: list[str],
-        **_subprocess_kwargs: object,
-    ) -> subprocess.CompletedProcess[str]:
-        raise subprocess.TimeoutExpired(cmd=cmd, timeout=60)
+    def fake_run(_cmd: list[str]) -> p.Result[cli_p.Cli.CommandOutput]:
+        return r[cli_p.Cli.CommandOutput].ok(
+            cli_m.Cli.CommandOutput(
+                outcome=cli_m.Cli.ProcessOutcome(
+                    raw_return_code=-2,
+                    timed_out=True,
+                    forwarded_signal=None,
+                ),
+                stdout="",
+                stderr="",
+            ),
+        )
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr("mcb_scripts.gitops._run_renderer", fake_run)
 
     issues = rendered_issues(temp_dir / "k8s")
 
@@ -281,18 +286,20 @@ def test_failed_render_is_a_red_issue(
 
     monkeypatch.setattr("mcb_scripts.gitops.shutil.which", fake_which, raising=True)
 
-    def fake_run(
-        cmd: list[str],
-        **_subprocess_kwargs: object,
-    ) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(
-            args=cmd,
-            returncode=1,
-            stdout="",
-            stderr="chart not found",
+    def fake_run(_cmd: list[str]) -> p.Result[cli_p.Cli.CommandOutput]:
+        return r[cli_p.Cli.CommandOutput].ok(
+            cli_m.Cli.CommandOutput(
+                outcome=cli_m.Cli.ProcessOutcome(
+                    raw_return_code=1,
+                    timed_out=False,
+                    forwarded_signal=None,
+                ),
+                stdout="",
+                stderr="chart not found",
+            ),
         )
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr("mcb_scripts.gitops._run_renderer", fake_run)
 
     issues = rendered_issues(temp_dir / "k8s")
 

@@ -1,5 +1,15 @@
 # 03 — v0.4.1 AuthZ and AgentSession
 
+<!-- TOC START -->
+
+- [Objective and done criteria](#objective-and-done-criteria)
+- [Queue](#queue)
+- [Backlog](#backlog)
+- [External dependencies and decisions](#external-dependencies-and-decisions)
+- [History](#history)
+
+<!-- TOC END -->
+
 Owner epic: [mcb-9cft] (label `plano`).
 
 ## Objective and done criteria

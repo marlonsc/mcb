@@ -1,4 +1,4 @@
-# AUTO-GENERATED FILE — Regenerate with: make gen
+# AUTO-GENERATED FILE — Regenerate with: make check
 """Scripts package.
 
 Copyright (c) 2026 Marlon Costa. All rights reserved.
@@ -7,24 +7,57 @@ SPDX-License-Identifier: MIT
 
 from __future__ import annotations
 
-from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from flext_core import build_lazy_import_map, install_lazy_exports
+from flext_core.lazy import install_lazy_exports
 
 if TYPE_CHECKING:
-    from mcb_scripts import s
-    from scripts import docs
+    from mcb_scripts import configure_logging, get_logger, r, s
+    from scripts.base import ScriptsMcbScriptsService
+    from scripts.constants import ScriptsMcbScriptsConstants, c
+    from scripts.models import ScriptsMcbScriptsModels, m
+    from scripts.protocols import ScriptsMcbScriptsProtocols, p
+    from scripts.typings import ScriptsMcbScriptsTypes, t
+    from scripts.utilities import ScriptsMcbScriptsUtilities, u
 
 
-__all__: tuple[str, ...] = ("docs", "s")
-
-_LAZY_IMPORTS = MappingProxyType(
-    build_lazy_import_map(
-        MappingProxyType({".docs": ("docs",), "mcb_scripts": ("s",)}),
-        alias_groups=MappingProxyType({}),
-        sort_keys=False,
-    ),
+__all__: tuple[str, ...] = (
+    "ScriptsMcbScriptsConstants",
+    "ScriptsMcbScriptsModels",
+    "ScriptsMcbScriptsProtocols",
+    "ScriptsMcbScriptsService",
+    "ScriptsMcbScriptsTypes",
+    "ScriptsMcbScriptsUtilities",
+    "c",
+    "configure_logging",
+    "get_logger",
+    "m",
+    "p",
+    "r",
+    "s",
+    "t",
+    "u",
 )
 
-install_lazy_exports(__name__, globals(), _LAZY_IMPORTS, public_exports=__all__)
+install_lazy_exports(
+    __name__,
+    globals(),
+    {
+        "ScriptsMcbScriptsConstants": ".constants",
+        "ScriptsMcbScriptsModels": ".models",
+        "ScriptsMcbScriptsProtocols": ".protocols",
+        "ScriptsMcbScriptsService": ".base",
+        "ScriptsMcbScriptsTypes": ".typings",
+        "ScriptsMcbScriptsUtilities": ".utilities",
+        "c": ".constants",
+        "configure_logging": "mcb_scripts",
+        "get_logger": "mcb_scripts",
+        "m": ".models",
+        "p": ".protocols",
+        "r": "mcb_scripts",
+        "s": "mcb_scripts",
+        "t": ".typings",
+        "u": ".utilities",
+    },
+    public_exports=__all__,
+)

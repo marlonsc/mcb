@@ -1,4 +1,7 @@
 version: 1
-workspace: mcb
-database: mcb
-issue_prefix: mcb
+workspace: "mcb"
+database: "mcb"
+issue_prefix: "mcb"
+ownership_command_prefix: ["direnv", "exec", ".", "bd"]
+ownership_command_cwd: .
+custom_issue_types: []

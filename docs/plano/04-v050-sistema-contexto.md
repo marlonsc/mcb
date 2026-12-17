@@ -1,5 +1,15 @@
 # 04 — v0.5.0 integrated context system
 
+<!-- TOC START -->
+
+- [Objective and done criteria](#objective-and-done-criteria)
+- [Queue](#queue)
+- [Backlog](#backlog)
+- [External dependencies and decisions](#external-dependencies-and-decisions)
+- [History](#history)
+
+<!-- TOC END -->
+
 Owner epic: [mcb-zgn3] (label `plano`).
 
 ## Objective and done criteria

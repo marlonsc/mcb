@@ -1,5 +1,15 @@
 # 06 — security remediation (SAST/Snyk)
 
+<!-- TOC START -->
+
+- [Objective and done criteria](#objective-and-done-criteria)
+- [Queue](#queue)
+- [Backlog](#backlog)
+- [External dependencies and decisions](#external-dependencies-and-decisions)
+- [History](#history)
+
+<!-- TOC END -->
+
 Owner epics: [mcb-g09f] (Snyk) and [mcb-iboq] (Semgrep), both labeled `plano`.
 
 ## Objective and done criteria

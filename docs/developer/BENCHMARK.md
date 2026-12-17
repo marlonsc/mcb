@@ -100,15 +100,15 @@ With the new configuration:
 1. **release-build**: Previously had zero caching. Now has `rust-cache` +
    `sccache-action`.
 
-   - **Projected saving: 50-70% on warm runs** (from 12-23 min → 4-7 min)
+    - **Projected saving: 50-70% on warm runs** (from 12-23 min → 4-7 min)
 
 2. **cache-on-failure=true on ALL jobs**: Even failed runs now save their compilation
    cache.
 
-   - **Impact: Next run after failure reuses 50-90% of previous compilation work**
+    - **Impact: Next run after failure reuses 50-90% of previous compilation work**
 
 3. **sccache on ALL jobs**: Shared compilation cache across all CI jobs.
-   - **Impact: Common dependencies (tokio, serde, etc.) compiled once and reused**
+    - **Impact: Common dependencies (tokio, serde, etc.) compiled once and reused**
 
 ## Files Modified
 

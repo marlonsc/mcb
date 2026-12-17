@@ -18,9 +18,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from flext_cli import cli
+from flext_cli import cli, m
+from flext_core import p
 
-from flext_core import m, p
 from mcb_scripts.core import McbScriptsBaseCommandSettings, get_logger, r
 from mcb_scripts.gitops import summarize
 from mcb_scripts.settings import McbScriptsSettings
@@ -52,6 +52,7 @@ def run(settings: GitopsSettings) -> p.Result[str]:
 
     Returns:
         The resulting ``p.Result[str]``.
+
     """
     k8s_root = settings.root / str(McbScriptsSettings().k8s_dir)
     if not k8s_root.is_dir():
@@ -79,6 +80,7 @@ def main() -> None:
 
     Raises:
         SystemExit: If ``result.failure``.
+
     """
     app = cli.create_app_with_common_params(
         name="check-gitops",
@@ -86,10 +88,12 @@ def main() -> None:
     )
     cli.register_result_command(
         app,
-        name="run",
-        help_text="Discover and validate GitOps manifests.",
-        model_cls=GitopsSettings,
-        handler=run,
+        route=m.Cli.ResultCommandRoute(
+            name="run",
+            help_text="Discover and validate GitOps manifests.",
+            model_cls=GitopsSettings,
+            handler=run,
+        ),
     )
     result = cli.execute_app(app, prog_name="check-gitops")
     if result.failure:

@@ -1,0 +1,58 @@
+# @flext-managed: continuous
+# @flext-regenerate: make check
+# @flext-ssot: flext-infra/config/tooling.yaml + flext-infra/config/codegen.yaml + flext-infra/src/flext_infra/templates/project/base/markdown.toml.j2
+# @flext-maintenance: do not edit generated projections; edit the SSOT and regenerate
+[global]
+exclude = ["**/*.bak", "**/*.bkp", "**/*.bkp.*", "**/*.egg-info/**", "**/*.orig", "**/*.rej", "**/*.swp", "**/.agents-sync-home/**", "**/.agents/**", "**/.archive/**", "**/.beads/**", "**/.benchmarks/**", "**/.bkp/**", "**/.cache/**", "**/.claude/**", "**/.codex/**", "**/.cursor/**", "**/.gemini/**", "**/.git/**", "**/.hypothesis/**", "**/.kilo/**", "**/.omo/**", "**/.opencode/**", "**/.pylance_cache/**", "**/.pyrefly_cache/**", "**/.pytest_cache/**", "**/.reports/**", "**/.ruff_cache/**", "**/.serena/**", "**/.snapshots/**", "**/.test-tmp/**", "**/.tmp/**", "**/.tox/**", "**/.venv.*/**", "**/.venv/**", "**/.vscode/**", "**/.worktrees/**", "**/__pycache__/**", "**/__pyrefly_virtual__/**", "**/_tmp_*/**", "**/build/**", "**/dist-packages/**", "**/dist/**", "**/htmlcov/**", "**/incoming/**", "**/legado/**", "**/node_modules/**", "**/reports/**", "**/site-packages/**", "**/site/**", "**/target/**", "**/tests/fixtures/**", "**/venv/**", ".github/agents/**", ".github/hooks/**", ".github/instructions/**", ".github/skills/**", ".zcode/**", "CHANGELOG.md", "CLAUDE.md", "GEMINI.md", "docs/api-reference/generated/**", "docs/architecture/communities/index.md", "docs/architecture/crg-reports/**", "docs/knowledge-index.md", "docs/plans/2026-09-14-stabilization-handoff/previous-handoff-source.md", "docs/plans/2026-09-22-pipeline-integracao-continua-plano.md", "docs/plans/2026-09-22-rope-generator-stabilization/02-achados-codegen.md", "docs/plans/2026-09-25-v8-flext-service-base/05-phases.md", "docs/plans/2026-09-25-v8-flext-service-base/07-sessions-guide.md", "docs/plans/collected/**", "docs/projects/generated/**", "docs/standards/consumption-law.md"]
+disable = ["MD036", "MD041", "MD042", "MD051", "MD057"]
+extend-enable = ["MD060"]
+
+[per-file-flavor]
+"docs/**/*.md" = "mkdocs"
+
+[MD003]
+style = "atx"
+
+[MD004]
+style = "dash"
+
+[MD007]
+indent = 2
+
+[MD013]
+line_length = 88
+heading_line_length = 200
+code_block_line_length = 200
+tables = false
+reflow = false
+
+[MD024]
+siblings_only = true
+
+[MD025]
+level = 1
+front_matter_title = "title"
+
+[MD029]
+style = "one_or_ordered"
+
+[MD033]
+allowed_elements = ["br", "details", "summary", "kbd"]
+
+[MD046]
+style = "fenced"
+
+[MD048]
+style = "backtick"
+
+[MD049]
+style = "asterisk"
+
+[MD050]
+style = "asterisk"
+
+[MD055]
+style = "leading_and_trailing"
+
+[MD060]
+style = "aligned"

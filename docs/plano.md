@@ -1,5 +1,15 @@
 # MCB single plan
 
+<!-- TOC START -->
+
+- [Operator decisions in force](#operator-decisions-in-force)
+- [Priority and type rule](#priority-and-type-rule)
+- [Plan files](#plan-files)
+- [Reused owners and assets](#reused-owners-and-assets)
+- [Updating this plan](#updating-this-plan)
+
+<!-- TOC END -->
+
 Status: active. Owner bead: [mcb-xcgi] (docs lane `wip/mcb-xcgi`).
 Last update: 2026-12-12.
 
@@ -31,16 +41,16 @@ cites the bead that owns it. The bead is the playbook; this file is the index.
 
 ## Plan files
 
-| Plan | File | Epic |
-| --- | --- | --- |
-| 01 | [platform, architecture and technical debt](plano/01-plataforma-e-divida.md) | [mcb-c62o] |
-| 02 | [v0.4.0 workflow and context](plano/02-v040-workflow-contexto.md) | [mcb-6pjx] |
-| 03 | [v0.4.1 AuthZ and AgentSession](plano/03-v041-authz-agentsession.md) | [mcb-9cft] |
-| 04 | [v0.5.0 integrated context system](plano/04-v050-sistema-contexto.md) | [mcb-zgn3] |
-| 05 | [hardening and release operations](plano/05-hardening-release-ops.md) | [mcb-hf8q] |
-| 06 | [security remediation (SAST/Snyk)](plano/06-seguranca-sast-snyk.md) | [mcb-g09f], [mcb-iboq] |
-| 07 | [upstream dependencies](plano/07-dependencias-upstream.md) | [mcb-une4] |
-| 08 | [governance, docs and roadmap](plano/08-governanca-docs-roadmap.md) | [mcb-buat] |
+| Plan | File                                                                         | Epic                   |
+| ---- | ---------------------------------------------------------------------------- | ---------------------- |
+| 01   | [platform, architecture and technical debt](plano/01-plataforma-e-divida.md) | [mcb-c62o]             |
+| 02   | [v0.4.0 workflow and context](plano/02-v040-workflow-contexto.md)            | [mcb-6pjx]             |
+| 03   | [v0.4.1 AuthZ and AgentSession](plano/03-v041-authz-agentsession.md)         | [mcb-9cft]             |
+| 04   | [v0.5.0 integrated context system](plano/04-v050-sistema-contexto.md)        | [mcb-zgn3]             |
+| 05   | [hardening and release operations](plano/05-hardening-release-ops.md)        | [mcb-hf8q]             |
+| 06   | [security remediation (SAST/Snyk)](plano/06-seguranca-sast-snyk.md)          | [mcb-g09f], [mcb-iboq] |
+| 07   | [upstream dependencies](plano/07-dependencias-upstream.md)                   | [mcb-une4]             |
+| 08   | [governance, docs and roadmap](plano/08-governanca-docs-roadmap.md)          | [mcb-buat]             |
 
 ## Reused owners and assets
 

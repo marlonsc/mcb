@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from flext_core import FlextService, m
+
 from mcb_scripts.settings import McbScriptsBaseSettings
 
 

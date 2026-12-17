@@ -15,37 +15,46 @@ RUN pacman -Syu --noconfirm --needed \
     && useradd --create-home --shell /bin/bash runner
 # End SECTION: base packages
 
-# === SECTION: managed tool bootstrap (managed) ===
-# Source: generated bin/mise + .mise.toml
-# The canonical make setup verb below owns the committed Mise bootstrap
-# and the frozen installation of every tool the committed mise.lock pins, as
-# the same unprivileged runtime user.
-# The setup RUN receives GitHub's credential only through a BuildKit secret.
-# Never persist build credentials in ARG, ENV, layers, or image configuration.
+# === SECTION: native mise bootstrap (managed) ===
+# Source: template (clean-machine native mise provisioning)
+# mise self-manages: the host installer only provides one mise binary, and
+# `make setup` provisions the pinned github:jdx/mise release plus every tool
+# from the committed mise.lock as the same unprivileged runtime user.
 ARG RUNNER_USER=runner
 ENV HOME=/home/${RUNNER_USER}
 ENV XDG_DATA_HOME=${HOME}/.local/share \
     XDG_CACHE_HOME=${HOME}/.cache \
-    XDG_STATE_HOME=${HOME}/.local/state \
-    MISE_DATA_DIR=${HOME}/.local/share/mise
+    XDG_STATE_HOME=${HOME}/.local/state
+RUN curl -fsSL https://mise.run | sh
+ENV PATH="${XDG_DATA_HOME}/mise/shims:${HOME}/.local/bin:${PATH}"
 WORKDIR /workspace
 RUN --mount=type=bind,source=.,target=/source,ro \
     cp -R /source/. /workspace/ \
     && chown -R runner:runner /workspace
 COPY --from=git --chown=runner:runner . /workspace/.git/
 USER runner
-ENV PATH="$MISE_DATA_DIR/shims:${PATH}"
-# End SECTION: managed tool bootstrap
+# Git metadata may arrive from a checkout or a committed bare snapshot.
+# Bind its machine-local worktree path to this container; only the bare
+# input needs an index and the files omitted by the Docker build context.
+RUN metadata_bare="$(git --git-dir=/workspace/.git rev-parse --is-bare-repository)" \
+    && git config --file /workspace/.git/config core.bare false \
+    && git config --file /workspace/.git/config core.worktree /workspace \
+    && if [ "$metadata_bare" = true ]; then \
+         git read-tree HEAD \
+         && git ls-files --deleted -z | git checkout-index -z --stdin; \
+       fi
+# End SECTION: native mise bootstrap
 
 # === SECTION: bootstrap proof (managed) ===
 # Source: template (clean-machine bootstrap through the canonical verb)
 # The image exists to PROVE that a clean machine can bootstrap this project
 # with nothing but the declared toolchain. It therefore runs the canonical
-# setup verb fail-closed: any non-zero status fails the build. An earlier
-# revision wrapped this in `set +e` and soft-passed whenever the output
-# mentioned uv.lock/flext-core, which turned the proof into a bypass -- a
-# broken bootstrap still produced a green image.
-ENV CI=Y
+# setup verb directly: any non-zero status fails the build.
+# The setup RUN receives GitHub's credential only through a BuildKit secret.
+# Never persist build credentials in ARG, ENV, layers, or image configuration.
+# The build forwards the runner's GITHUB_ACTIONS so the verb detects CI
+# natively (ADR-037); no context parameter is passed.
+ARG GITHUB_ACTIONS
 RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN,required=true \
     make setup
 # End SECTION: bootstrap proof

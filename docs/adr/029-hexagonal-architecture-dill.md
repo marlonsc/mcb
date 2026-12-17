@@ -47,16 +47,16 @@ for compile-time provider discovery. While effective, this approach had coupling
 
 1. **Infrastructure imported concrete types from Application**
 
-   - `domain_services.rs` imported `ContextServiceImpl`, `SearchServiceImpl`
+    - `domain_services.rs` imported `ContextServiceImpl`, `SearchServiceImpl`
 
 2. **Application ports were duplicated**
 
-   - `mcb-domain/src/ports/providers/` (correct location)
-   - `mcb-application/src/ports/providers/` (duplication)
+    - `mcb-domain/src/ports/providers/` (correct location)
+    - `mcb-application/src/ports/providers/` (duplication)
 
 3. **No IoC container for service lifecycle management**
-   - Manual wiring in bootstrap.rs
-   - No dependency graph validation
+    - Manual wiring in bootstrap.rs
+    - No dependency graph validation
 
 ## Decision
 

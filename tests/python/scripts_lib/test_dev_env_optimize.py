@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import os
 import stat
-import subprocess
 from pathlib import Path
+
+from tests.python.scripts_lib.matchers import run_command
 
 ROOT = Path(__file__).resolve().parents[3]
 OPTIMIZER = ROOT / "scripts" / "dev-env-optimize.sh"
@@ -86,16 +87,13 @@ fi""",
         "CARGO_ZOMBIE_MIN": "30",
     })
 
-    result = subprocess.run(
+    result = run_command(
         ["bash", str(OPTIMIZER), "--apply"],
         cwd=project_root,
         env=env,
-        check=False,
-        capture_output=True,
-        text=True,
     )
 
-    assert result.returncode == 0, result.stderr
+    assert result.outcome.raw_return_code == 0, result.stderr
     assert kill_log.read_text(encoding="utf-8").splitlines() == ["102"]
     assert "PID 201" not in result.stdout
     assert "PID 201" not in result.stderr
@@ -149,14 +147,11 @@ esac""",
         "KEEP_RA": "1",
     })
 
-    result = subprocess.run(
+    result = run_command(
         ["bash", str(OPTIMIZER), "--apply"],
         cwd=project_root,
         env=env,
-        check=False,
-        capture_output=True,
-        text=True,
     )
 
-    assert result.returncode == 0, result.stderr
+    assert result.outcome.raw_return_code == 0, result.stderr
     assert kill_log.read_text(encoding="utf-8").splitlines() == ["101"]

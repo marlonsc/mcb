@@ -63,7 +63,7 @@ Services are wired in `init_app()` (`bootstrap.rs`), which queries linkme regist
 resolvers, resolves providers from config, and assembles the `AppContext` with explicit
 field assignment.
 
-**Why two layers?** linkme discovers _what's available_, and Handle enables _runtime
+**Why two layers?** linkme discovers *what's available*, and Handle enables _runtime
 switching_. Adding a new provider requires only a `#[distributed_slice]` annotation —
 zero changes to wiring code.
 

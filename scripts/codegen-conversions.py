@@ -19,10 +19,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NotRequired, Required, TypedDict
 
+from flext_cli import cli
 from pydantic import TypeAdapter
 
 
 class ConverterConfig(TypedDict, total=False):
+    """Define ``ConverterConfig``."""
+
     type: Required[str]
     domain_field: str
     default: str
@@ -66,6 +69,7 @@ def parse_entity_model_fields(entity_module: str) -> dict[str, str]:
 
     Returns:
         The resulting ``dict[str, str]``.
+
     """
     # Entity files use plural names; the mod.rs re-exports as singular.
     # Read mod.rs to find the mapping: `pub use {plural} as {singular};`
@@ -127,8 +131,9 @@ def _enum_variant(default: str) -> str:
 
     Returns:
         The resulting ``str``.
+
     """
-    return default.split("::")[-1] if default else "Default"
+    return default.rsplit("::", maxsplit=1)[-1] if default else "Default"
 
 
 def _converter_test_value(ctype: str, conv: ConverterConfig) -> str | None:
@@ -136,6 +141,7 @@ def _converter_test_value(ctype: str, conv: ConverterConfig) -> str | None:
 
     Returns:
         The resulting ``str | None``.
+
     """
     if ctype == "enum":
         return f'"{_enum_variant(conv.get("default", ""))}".into()'
@@ -149,6 +155,7 @@ def _named_string_test_value(field_name: str, entity_name: str) -> str | None:
 
     Returns:
         The resulting ``str | None``.
+
     """
     named = {
         "id": f'"{entity_name}_test_001".into()',
@@ -166,6 +173,7 @@ def _suffix_string_test_value(field_name: str, entity_name: str) -> str | None:
 
     Returns:
         The resulting ``str | None``.
+
     """
     suffixes = {
         "_id": f'"ref_{field_name}_001".into()',
@@ -183,6 +191,7 @@ def _string_test_value(field_name: str, entity_name: str) -> str:
 
     Returns:
         The resulting ``str``.
+
     """
     named = _named_string_test_value(field_name, entity_name)
     if named is not None:
@@ -198,6 +207,7 @@ def _i64_suffix_test_value(field_name: str) -> str | None:
 
     Returns:
         The resulting ``str | None``.
+
     """
     if field_name.endswith("_at"):
         return "1_700_000_000"
@@ -213,6 +223,7 @@ def _i64_test_value(field_name: str) -> str:
 
     Returns:
         The resulting ``str``.
+
     """
     suffix = _i64_suffix_test_value(field_name)
     if suffix is not None:
@@ -226,6 +237,7 @@ def _option_int_test_value(field_name: str) -> str:
 
     Returns:
         The resulting ``str``.
+
     """
     if field_name.endswith("_at"):
         return "Some(1_700_000_000)"
@@ -239,6 +251,7 @@ def _option_test_value(field_name: str, inner: str) -> str:
 
     Returns:
         The resulting ``str``.
+
     """
     if inner == "i64":
         return _option_int_test_value(field_name)
@@ -250,6 +263,7 @@ def _type_test_value(field_name: str, db_type: str, entity_name: str) -> str:
 
     Returns:
         The resulting ``str``.
+
     """
     if db_type.startswith("Option<"):
         return _option_test_value(field_name, db_type[len("Option<") : -1])
@@ -271,6 +285,7 @@ def _test_value_for_field(
 
     Returns:
         The resulting ``str``.
+
     """
     if field_name in not_set:
         return "None"
@@ -299,26 +314,26 @@ def _from_model_enum_opt(field: str, domain_field: str, conv: ConverterConfig) -
     )
 
 
-def _from_model_bool(field: str, domain_field: str, conv: ConverterConfig) -> str:
+def _from_model_bool(field: str, domain_field: str, _conv: ConverterConfig) -> str:
     return f"            {domain_field}: m.{field} != 0,"
 
 
-def _from_model_bool_opt(field: str, domain_field: str, conv: ConverterConfig) -> str:
+def _from_model_bool_opt(field: str, domain_field: str, _conv: ConverterConfig) -> str:
     return f"            {domain_field}: m.{field}.is_some_and(|v| v != 0),"
 
 
-def _from_model_opt_bool(field: str, domain_field: str, conv: ConverterConfig) -> str:
+def _from_model_opt_bool(field: str, domain_field: str, _conv: ConverterConfig) -> str:
     return f"            {domain_field}: m.{field}.map(|v| v != 0),"
 
 
-def _from_model_int_cast(field: str, domain_field: str, conv: ConverterConfig) -> str:
+def _from_model_int_cast(field: str, domain_field: str, _conv: ConverterConfig) -> str:
     return f"            {domain_field}: m.{field} as i32,"
 
 
 def _from_model_opt_int_cast(
     field: str,
     domain_field: str,
-    conv: ConverterConfig,
+    _conv: ConverterConfig,
 ) -> str:
     return f"            {domain_field}: m.{field}.map(|v| v as i32),"
 
@@ -332,14 +347,16 @@ def _from_model_json_opt_deser(field: str, domain_field: str) -> str:
     )
 
 
-def _from_model_json_array(field: str, domain_field: str, conv: ConverterConfig) -> str:
+def _from_model_json_array(
+    field: str, domain_field: str, _conv: ConverterConfig
+) -> str:
     return _from_model_json_opt_deser(field, domain_field)
 
 
 def _from_model_json_object(
     field: str,
     domain_field: str,
-    conv: ConverterConfig,
+    _conv: ConverterConfig,
 ) -> str:
     return _from_model_json_opt_deser(field, domain_field)
 
@@ -347,7 +364,7 @@ def _from_model_json_object(
 def _from_model_json_array_required(
     field: str,
     domain_field: str,
-    conv: ConverterConfig,
+    _conv: ConverterConfig,
 ) -> str:
     return (
         f"            {domain_field}: serde_json::from_str(&m.{field})\n"
@@ -370,7 +387,9 @@ def _from_model_json_object_opt(
     )
 
 
-def _from_model_json_value(field: str, domain_field: str, conv: ConverterConfig) -> str:
+def _from_model_json_value(
+    field: str, domain_field: str, _conv: ConverterConfig
+) -> str:
     return (
         f"            {domain_field}: serde_json::from_str(&m.{field})"
         f".unwrap_or(serde_json::Value::Null),"
@@ -380,12 +399,12 @@ def _from_model_json_value(field: str, domain_field: str, conv: ConverterConfig)
 def _from_model_unwrap_default(
     field: str,
     domain_field: str,
-    conv: ConverterConfig,
+    _conv: ConverterConfig,
 ) -> str:
     return f"            {domain_field}: m.{field}.unwrap_or_default(),"
 
 
-def _from_model_computed(field: str, domain_field: str, conv: ConverterConfig) -> str:
+def _from_model_computed(_field: str, domain_field: str, conv: ConverterConfig) -> str:
     return f"            {domain_field}: {conv.get('from_model', '')},"
 
 
@@ -411,6 +430,15 @@ _FROM_MODEL_GENERATORS: dict[
 
 
 def gen_from_model_field(field: str, convert: dict[str, ConverterConfig]) -> str:
+    """Provide ``gen_from_model_field``.
+
+    Returns:
+        The resulting ``str``.
+
+    Raises:
+        ValueError: If Unknown converter type.
+
+    """
     conv = convert.get(field)
     if not conv:
         return f"            {field}: m.{field},"
@@ -419,7 +447,8 @@ def gen_from_model_field(field: str, convert: dict[str, ConverterConfig]) -> str
     ctype = conv["type"]
     generator = _FROM_MODEL_GENERATORS.get(ctype)
     if generator is None:
-        raise ValueError(f"Unknown converter type: {ctype} for field {field}")
+        msg = f"Unknown converter type: {ctype} for field {field}"
+        raise ValueError(msg)
     return generator(field, domain_field, conv)
 
 
@@ -527,6 +556,15 @@ _TO_ACTIVE_GENERATORS: dict[str, Callable[[str, str], str | None]] = {
 
 
 def gen_to_active_field(field: str, convert: dict[str, ConverterConfig]) -> str | None:
+    """Provide ``gen_to_active_field``.
+
+    Returns:
+        The resulting ``str | None``.
+
+    Raises:
+        ValueError: If Unknown converter type.
+
+    """
     conv = convert.get(field)
     if not conv:
         return f"            {field}: ActiveValue::Set(e.{field}),"
@@ -535,11 +573,18 @@ def gen_to_active_field(field: str, convert: dict[str, ConverterConfig]) -> str 
     ctype = conv["type"]
     generator = _TO_ACTIVE_GENERATORS.get(ctype)
     if generator is None:
-        raise ValueError(f"Unknown converter type: {ctype} for field {field}")
+        msg = f"Unknown converter type: {ctype} for field {field}"
+        raise ValueError(msg)
     return generator(field, domain_field)
 
 
 def needs_serde_json(convert: dict[str, ConverterConfig]) -> bool:
+    """Provide ``needs_serde_json``.
+
+    Returns:
+        The resulting ``bool``.
+
+    """
     serde_types = {
         "json_array",
         "json_array_required",
@@ -555,6 +600,7 @@ def gen_test_block(name: str, entity: EntityConfig) -> str:
 
     Returns:
         The resulting ``str``.
+
     """
     domain_type = entity["domain"]
     entity_module = entity["entity"]
@@ -615,7 +661,7 @@ def gen_test_block(name: str, entity: EntityConfig) -> str:
 
 def all_fields_ordered(entity: EntityConfig) -> list[str]:
     """Return fields in safe evaluation order (computed fields first)."""
-    fields = list(entity.get("fields", []))
+    fields = entity.get("fields", []).copy()
     convert = entity.get("convert", {})
     # Computed fields reference other model fields by borrow (e.g. format!),
     # so they MUST be evaluated before direct fields that move those values.
@@ -633,6 +679,12 @@ def all_fields_ordered(entity: EntityConfig) -> list[str]:
 
 
 def gen_conversion_file(name: str, entity: EntityConfig) -> str:
+    """Provide ``gen_conversion_file``.
+
+    Returns:
+        The resulting ``str``.
+
+    """
     domain_type = entity["domain"]
     entity_module = entity["entity"]
     main_import = entity["import"]
@@ -660,8 +712,7 @@ def gen_conversion_file(name: str, entity: EntityConfig) -> str:
         f"    fn from(m: {entity_module}::Model) -> Self {{",
         "        Self {",
     ))
-    for fline in from_model_fields:
-        lines.append(fline)
+    lines.extend(from_model_fields)
     lines.extend(("        }", "    }", "}"))
 
     to_active_fields = []
@@ -679,8 +730,7 @@ def gen_conversion_file(name: str, entity: EntityConfig) -> str:
         f"    fn from(e: {domain_type}) -> Self {{",
         "        Self {",
     ))
-    for fline in to_active_fields:
-        lines.append(fline)
+    lines.extend(to_active_fields)
     lines.extend(("        }", "    }", "}"))
 
     test_block = gen_test_block(name, entity)
@@ -691,12 +741,19 @@ def gen_conversion_file(name: str, entity: EntityConfig) -> str:
 
 
 def gen_mod_rs(names: list[str]) -> str:
+    """Provide ``gen_mod_rs``.
+
+    Returns:
+        The resulting ``str``.
+
+    """
     lines = [GENERATED_HEADER, ""]
     lines.extend(f"pub mod {n};" for n in sorted(names))
     return "\n".join(lines) + "\n"
 
 
 def main() -> None:
+    """Provide ``main``."""
     with Path(CONFIG_PATH).open("rb") as f:
         config = TypeAdapter(dict[str, EntityConfig]).validate_python(
             tomllib.load(f),
@@ -710,12 +767,12 @@ def main() -> None:
         content = gen_conversion_file(name, entity)
         out_path = OUTPUT_DIR / f"{name}.rs"
         out_path.write_text(content)
-        print(f"  ✓ {name}.rs ({len(content)} bytes)")
+        cli.print(f"  ✓ {name}.rs ({len(content)} bytes)")
 
     mod_content = gen_mod_rs(entity_names)
     (OUTPUT_DIR / "mod.rs").write_text(mod_content)
-    print(f"  ✓ mod.rs ({len(entity_names)} modules)")
-    print(f"Generated {len(entity_names)} conversion files")
+    cli.print(f"  ✓ mod.rs ({len(entity_names)} modules)")
+    cli.print(f"Generated {len(entity_names)} conversion files")
 
 
 if __name__ == "__main__":

@@ -40,6 +40,7 @@ class McbScriptsAnalysisReport:
 
         Returns:
             The resulting ``str``.
+
         """
         lines: list[str] = []
         lines.extend((
@@ -192,6 +193,7 @@ class McbScriptsAnalysisReport:
 
         Returns:
             The resulting ``str``.
+
         """
         lines: list[str] = []
         lines.extend((f"# {title}", "", f"**Total Issues:** {self.total_issues}", ""))
@@ -243,6 +245,7 @@ def analyze_issues(
 
     Returns:
         The resulting ``p.Result[McbScriptsAnalysisReport]``.
+
     """
     report = McbScriptsAnalysisReport()
     report.total_issues = len(issues)

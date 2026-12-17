@@ -12,27 +12,35 @@ name: CI
 # workflow_call changes no direct-run behavior and declares the optional
 # cross-repo dependency-credential secret contract in workflow scope.
 "on":
+  # CI runs the declared ci-context rows only (setup -> primary check -> fast
+  # tests). The complete checker phase is the operator-reserved on-demand local
+  # form and is never a CI step (operator 2026-12-01).
+  workflow_dispatch: {}
   push:
     branches:
       - main
-      - 0.12.0-dev
-      - 0.20.0-dev
       - develop
   pull_request:
     branches:
       - main
-      - 0.12.0-dev
-      - 0.20.0-dev
       - develop
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+    # No `edited`: a title edit must not cancel a running CI. The release
+    # title guard reacts to edits in its own workflow (release-plan.yml).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_call:
+    inputs:
+      ref:
+        description: Exact candidate commit to validate instead of the caller event SHA.
+        required: false
+        type: string
+        default: ""
     secrets:
       CI_DEPENDENCIES_APP_ID:
         required: false
         description: >-
-          Optional cross-repo dependency GitHub App id; when absent the
-          cross-repo credential step records NOT EXECUTED and public sibling
-          dependencies resolve anonymously.
+          Cross-repo dependency GitHub App id, required only by a repository
+          that declares private dependencies; when it is absent there, the
+          credential step records NOT EXECUTED and fails.
       CI_DEPENDENCIES_APP_PRIVATE_KEY:
         required: false
         description: >-
@@ -41,8 +49,11 @@ name: CI
 # End SECTION: triggers
 
 # Why: one active run per workflow and branch prevents obsolete CI from consuming runners.
+# The event and PR number keep pull_request runs out of the integration push
+# group: a PR event delivered after its merge resolves github.ref to the base
+# branch and, keyed by ref alone, cancelled the post-merge run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.comment.id || inputs.ref || (github.event_name == 'pull_request' && github.event.pull_request.number) || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -55,76 +66,21 @@ jobs:
     # ci_package_registry_read, whose gates resolve GitHub Packages.
     permissions:
       contents: read
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    if: ${{ github.event_name != 'issue_comment' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      CI: Y
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          submodules: false
-          fetch-depth: 0
-      # Cross-repo private git dependencies: the workflow token is scoped to
-      # this repository only, so it cannot clone siblings that turn private.
-      # Every declared sibling is public today and resolves anonymously; the
-      # credential exists for the private-sibling scenario. When the org
-      # installs its cross-repo dependency GitHub App and exposes
-      # CI_DEPENDENCIES_APP_ID / CI_DEPENDENCIES_APP_PRIVATE_KEY, mint a
-      # short-lived installation token and scope it to github.com clones.
-      # Absent secrets make this step a recorded NOT EXECUTED while the
-      # repository has not declared the credential requirement; a repository
-      # that declares the CI_DEPENDENCIES_REQUIRED repo variable fails the
-      # job non-zero with a typed message and without exposing any secret
-      # value (absence normalized as success is a defect).
-      - name: Mint cross-repo dependency credential
-        env:
-          CI_DEPS_APP_ID: ${{ secrets.CI_DEPENDENCIES_APP_ID }}
-          CI_DEPS_APP_KEY: ${{ secrets.CI_DEPENDENCIES_APP_PRIVATE_KEY }}
-          CI_DEPS_REQUIRED: '0'
-        run: |
-          set -euo pipefail
-          if [ -z "$CI_DEPS_APP_ID" ] || [ -z "$CI_DEPS_APP_KEY" ]; then
-            case "$CI_DEPS_REQUIRED" in
-              1 | true | TRUE | True | yes | YES | Yes)
-                echo "ERROR[CI_CREDENTIAL_REQUIRED]: CI_DEPENDENCIES_APP_ID/CI_DEPENDENCIES_APP_PRIVATE_KEY are declared required by this repository and are absent or empty" >&2
-                exit 1
-                ;;
-              *)
-                echo "NOT EXECUTED: CI_DEPENDENCIES_* secrets absent, no cross-repo credential minted"
-                exit 0
-                ;;
-            esac
-          fi
-          identity_root="$RUNNER_TEMP/flext-cross-repo-deps"
-          install -d -m 700 "$identity_root"
-          key_path="$identity_root/app-key.pem"
-          printf '%s\n' "$CI_DEPS_APP_KEY" > "$key_path.new"
-          chmod 600 "$key_path.new"
-          mv "$key_path.new" "$key_path"
-          b64url() {
-            openssl base64 -A | tr '+/' '-_' | tr -d '='
-          }
-          now=$(date +%s)
-          header='{"alg":"RS256","typ":"JWT"}'
-          payload=$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$CI_DEPS_APP_ID")
-          input="$(printf %s "$header" | b64url).$(printf %s "$payload" | b64url)"
-          signature=$(printf %s "$input" | openssl dgst -sha256 -sign "$key_path" | b64url)
-          jwt="$input.$signature"
-          # Credential mint without curl-pipe-to-shell (semgrep gha-curl-pipe-shell):
-          # responses land in a temp file and are parsed from disk, never piped.
-          response_file="$identity_root/github-api-response.json"
-          curl -sfS -X GET -H "Authorization: Bearer $jwt" -H "Accept: application/vnd.github+json" -o "$response_file" https://api.github.com/app/installations
-          installation_id=$(python3 -c 'import json, sys; entries = json.load(open(sys.argv[1])); assert len(entries) == 1, f"expected exactly one app installation, got {len(entries)}"; print(entries[0]["id"])' "$response_file")
-          curl -sfS -X POST -H "Authorization: Bearer $jwt" -H "Accept: application/vnd.github+json" -o "$response_file" "https://api.github.com/app/installations/$installation_id/access_tokens"
-          access_token=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["token"])' "$response_file")
-          rm -f "$response_file"
-          echo "::add-mask::$access_token"
-          git config --global url."https://x-access-token:${access_token}@github.com/".insteadOf "https://github.com/"
-          rm -f "$key_path"
+          submodules: recursive
 
+          persist-credentials: false
+
+          fetch-depth: 0
+          ref: ${{ inputs.ref || github.sha }}
       # Why: GitHub runners expose umask 002, so git checkout materializes
       # group-writable modes (0664) for tracked files. Canonical Mise
       # artifacts demand exact modes (0o644) and the conform gate fails loud
@@ -133,20 +89,36 @@ jobs:
       - name: Normalize checkout modes
         run: chmod -R go-w .
 
-      # Why: every fresh runner paid a cold full-dependency Mypy,
-      # Pyrefly and Ruff analysis. The caches below are content-addressed by the
+      # The runner's own temporary directory, emptied at every job boundary,
+      # is TMPDIR for every later step, so pytest's basetemp never sits in /tmp.
+      - name: Runner temporary directory
+        run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      # Why: every fresh runner paid a cold full-dependency Pyrefly and
+      # Ruff analysis. The caches below are content-addressed by the
       # committed dependency locks, so a warm cache is always valid for the same
       # lock and can never hide a finding; it only removes the cold recompute.
       # Why: the same pair keeps the locked Mise tool storage, so
       # a cold runner never re-downloads the pinned tarballs, where a network
       # blip failed setup.
+      # Why: the cache keeps Mise's installs and downloads but never its shims.
+      # A restored shim points at the Mise binary of an earlier run, which Mise
+      # treats as unmanaged ("not replacing unmanaged file in shims directory",
+      # one warning per tool); Mise regenerates the shims from mise.lock.
+      # The key is the content hash of the locks that decide what is
+      # installed: one immutable entry per lock state, never one per run, so
+      # duplicate generations never consume the repository cache quota.
+      # Only that exact key restores. A prefix fallback restored the previous
+      # lock state, whose superseded installs and wheels the next save kept:
+      # the entry grew with every lock change until its restore filled the
+      # runner disk. A lock change
+      # installs cold and saves exactly the new state.
       - name: Restore tool caches
         id: tool-cache
         uses: actions/cache/restore@v6
         with:
           path: |
             __pycache__
-            .mypy_cache
             .pytest_cache
             .ruff_cache
             .pyrefly_cache
@@ -154,126 +126,99 @@ jobs:
             .hypothesis
             ~/.cache/uv
             ~/.local/share/mise
-          key: ${{ runner.os }}-3.13-tools-${{ hashFiles('uv.lock', 'mise.lock', 'pyproject.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-3.13-tools-
+            !~/.local/share/mise/shims
+          key: ${{ runner.os }}-3.13-tools-${{ hashFiles('uv.lock', 'mise.lock', 'pyproject.toml', '.mise.toml') }}
 
-      # make setup is the frozen installer. It bootstraps the committed Mise
-      # release and installs the fleet toolchain from the committed
-      # mise.lock and the dependencies frozen from the committed uv.lock,
+      # Setup obtains any remaining declared members after authentication,
+      # then installs the native shared workspace noneditable. It acquires Mise
+      # officially and installs the toolchain and dependencies from their locks,
       # publishes that environment through GITHUB_PATH, and prepares the
       # project runtime. CI never runs `make upg`: it never re-resolves.
-      # Why: make test always selects through the persistent testmon database
-      # (make.testmon_cache), which lives outside the checkout under the
-      # declared project name. A runner without it starts from an empty history
-      # and selects the whole suite. Restore the newest database of any earlier
-      # run: testmon revalidates every recorded file by checksum, so a restored
-      # database never hides a changed dependency of a selected test.
-      - name: Restore testmon database
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.cache/flext/infra/testmon
-          key: ${{ runner.os }}-3.13-flext-testmon-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            ${{ runner.os }}-3.13-flext-testmon-
-
-      - name: setup (blocking)
-        # Why: explicit CI=Y on every make invocation (job env is not enough for matrix/docker parity).
-        run: CI=Y make setup
-      - name: gen fixed point (blocking)
-        # Why (docs-gen private sources): the docs generation resolves the
-        # governed workspaces' documentation state, which fetches private
-        # sibling repos — unauthenticated fetches fail with "docs generation
-        # source state is absent or unauthenticated". The job token
-        # authenticates those reads without changing the toolchain contract.
-        run: |
-          set -eu
-          CI=Y make gen
-          git status --short
-          candidate_status="$(git status --porcelain --untracked-files=all --ignore-submodules=none)"
-          test -z "$candidate_status"
-
-      # Setup installs frozen from the committed uv.lock (`uv sync --locked`)
-      # and never rewrites it; the deps audit proves that locked graph.
-      - name: deps check (blocking)
-        run: CI=Y make audit
-
-      - name: check (blocking)
-        # Why: explicit CI=Y on every make invocation (job env is not enough for matrix/docker parity).
-        run: CI=Y make check
-        # Fast partition only, derived from the gate registry kind:
-        # lint security markdown duplication loc-cap runtime-census fresh-import index-declarations codemod layout direnv.
-        # Type checkers and flext-infra validators block locally and at
-        # pre-push (CI=N runs pyrefly mypy pyright).
-
-      - name: test (blocking)
-        # Why: explicit CI=Y on every make invocation (job env is not enough for matrix/docker parity).
-        run: CI=Y make test
-
-      # Mutating gates and tests must validate the committed candidate.
-      # Repairs left in the runner checkout require a new commit and CI run.
-      - name: Candidate cleanliness (blocking)
-        run: |
-          set -eu
-          git status --short
-          candidate_status="$(git status --porcelain --untracked-files=all --ignore-submodules=none)"
-          test -z "$candidate_status"
-
-      - name: Dump reports on failure
-        if: ${{ failure() }}
-        run: |
-          set -eu
-          # Structured reports only — same allowlist as Upload reports (no raw
-          # pytest/tool logs: those may carry connection strings / env secrets).
-          for report_root in .reports apps; do
-            if [ -d "$report_root" ]; then
-              find "$report_root" \
-                \( -path '*/junit.xml' -o -path '*/coverage.xml' -o -path '*/coverage.json' \) \
-                -type f -exec sh -eu -c '
-                  for report_file do
-                    printf "::group::%s\n" "$report_file"
-                    tail -n 200 "$report_file"
-                    printf "::endgroup::\n"
-                  done
-                ' sh {} +
-            fi
-          done
-      - name: Upload reports on failure
-        if: ${{ failure() }}
+      # CI approval, one visible step per ci workflow row (setup -> check -> tests).
+      - name: make setup (blocking)
+        id: approval-setup
+        run: make setup
+      # CI approval, one visible step per ci workflow row (setup -> check -> tests).
+      - name: make check (blocking)
+        id: approval-check-primary
+        # Every approval verb reports once setup provisioned the environment,
+        # so one red verdict never hides the others; a declared requirement
+        # (workflow requires) admits the step only after that verb is green.
+        if: ${{ !cancelled() && steps.approval-setup.outcome == 'success' }}
+        run: make check
+      # CI approval, one visible step per ci workflow row (setup -> check -> tests).
+      - name: make tests (blocking)
+        id: approval-tests-primary
+        # Every approval verb reports once setup provisioned the environment,
+        # so one red verdict never hides the others; a declared requirement
+        # (workflow requires) admits the step only after that verb is green.
+        if: ${{ !cancelled() && steps.approval-setup.outcome == 'success' && steps.approval-check-primary.outcome == 'success' }}
+        run: make tests
+      # Reports exist once any approval row after setup executed, whichever
+      # row failed first (a failed tests row skips every later check row);
+      # uploading after a setup failure would only add a second, misleading error.
+      - name: Upload execution reports
+        if: ${{ !cancelled() && (steps.approval-check-primary.outcome == 'success' || steps.approval-check-primary.outcome == 'failure' || steps.approval-tests-primary.outcome == 'success' || steps.approval-tests-primary.outcome == 'failure') }}
         uses: actions/upload-artifact@v7
         with:
           name: flext-ci-reports-${{ github.run_id }}
           # Structured reports only — omit raw pytest/tool logs that may carry
           # connection strings or env-derived secrets from integration fixtures.
           path: |
-            .reports/**/junit.xml
-            .reports/**/coverage.xml
-            .reports/**/coverage.json
-            apps/*/.reports/**/junit.xml
-            apps/*/.reports/**/coverage.xml
-            apps/*/.reports/**/coverage.json
-          if-no-files-found: ignore
+            .reports/**/audit-summary.json
+            .reports/**/audit-report.md
+            .reports/**/validate-summary.json
+            .reports/**/validate-report.md
+            .reports/**/build-summary.json
+            .reports/**/build-report.md
+            .reports/check/**/*.sarif
+            .reports/check/**/*.md
+            .reports/gates/**/original-receipt.json
+            .reports/gates/**/check/**/*.sarif
+            .reports/gates/**/check/**/*.md
+            .reports/codegen-plan.json
+            .reports/codegen-publication.json
+            .reports/codegen-publication/**/*.json
+            .reports/setup-operations/*.json
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 7
-      # Why: save on every outcome, a failing or budget-stopped make test
-      # included, under a key unique to this run, so every run hands the
-      # results it recorded to the next selection.
-      - name: Save testmon database
-        if: ${{ always() }}
-        uses: actions/cache/save@v6
+
+      # Preserve the declared gate receipts and the JUnit test receipt after
+      # the primary check or a custom step fails. Only these structured
+      # receipts are archived, never the raw test report tree (logs, profiles,
+      # coverage). A setup failure alone leaves no gate receipts and must not
+      # trigger this upload.
+      - name: Upload gate receipts on failure
+        if: ${{ failure() && (steps.approval-check-primary.outcome == 'success' || steps.approval-check-primary.outcome == 'failure' || steps.approval-tests-primary.outcome == 'success' || steps.approval-tests-primary.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7
         with:
-          path: ~/.cache/flext/infra/testmon
-          key: ${{ runner.os }}-3.13-flext-testmon-${{ github.run_id }}-${{ github.run_attempt }}
+          name: flext-gate-receipts-${{ github.job }}-${{ github.run_id }}
+          path: |
+            .reports/gates/**/original-receipt.json
+            .reports/gates/**/check/**/*.sarif
+            .reports/gates/**/check/**/*.md
+            .reports/tests/**/junit.xml
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
 
 
-      # Why: save on every outcome — including a failing gate — so
-      # the next run starts warm. Only written when the restore missed.
+      # The lock-hash key is immutable: save only when the exact key missed,
+      # after a failing gate as well, so the next run starts warm.
       - name: Save tool caches
-        if: ${{ always() && steps.tool-cache.outputs.cache-hit != 'true' }}
+        # Native cache action access mode remains authoritative before upload.
+        # Only branch pushes and explicit dispatch publish. A pull request
+        # restores only: its entry is scoped to refs/pull/N/merge, visible to no
+        # other ref, so saving it stored one ~700 MB copy of the same lock state
+        # per PR until the repository quota evicted the integration branch's
+        # entry. An exact hit already holds this lock state: save only on a miss.
+        if: >-
+          ${{ always() && !cancelled() && steps.tool-cache.outcome == 'success' && steps.tool-cache.outputs.cache-hit != 'true' && steps.tool-cache.outputs.cache-primary-key != '' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')) || github.event_name == 'workflow_dispatch') }}
         uses: actions/cache/save@v6
         with:
           path: |
             __pycache__
-            .mypy_cache
             .pytest_cache
             .ruff_cache
             .pyrefly_cache
@@ -281,132 +226,8 @@ jobs:
             .hypothesis
             ~/.cache/uv
             ~/.local/share/mise
-          key: ${{ runner.os }}-3.13-tools-${{ hashFiles('uv.lock', 'mise.lock', 'pyproject.toml') }}
+            !~/.local/share/mise/shims
+          key: ${{ steps.tool-cache.outputs.cache-primary-key }}
 
   # End SECTION: ci job
 
-  # === SECTION: release-plan job (managed) ===
-  # The release protocol's read-only decision on every pull request: the title
-  # must be a Conventional Commits title (it becomes the merge commit subject
-  # the next release is derived from), and no pyproject version may change
-  # outside the protocol's own release commit.
-  release-plan:
-    name: release-plan
-    permissions:
-      contents: read
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      CI: Y
-      GITHUB_TOKEN: ${{ github.token }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          submodules: false
-      # Cross-repo private git dependencies: the workflow token is scoped to
-      # this repository only, so it cannot clone siblings that turn private.
-      # Every declared sibling is public today and resolves anonymously; the
-      # credential exists for the private-sibling scenario. When the org
-      # installs its cross-repo dependency GitHub App and exposes
-      # CI_DEPENDENCIES_APP_ID / CI_DEPENDENCIES_APP_PRIVATE_KEY, mint a
-      # short-lived installation token and scope it to github.com clones.
-      # Absent secrets make this step a recorded NOT EXECUTED while the
-      # repository has not declared the credential requirement; a repository
-      # that declares the CI_DEPENDENCIES_REQUIRED repo variable fails the
-      # job non-zero with a typed message and without exposing any secret
-      # value (absence normalized as success is a defect).
-      - name: Mint cross-repo dependency credential
-        env:
-          CI_DEPS_APP_ID: ${{ secrets.CI_DEPENDENCIES_APP_ID }}
-          CI_DEPS_APP_KEY: ${{ secrets.CI_DEPENDENCIES_APP_PRIVATE_KEY }}
-          CI_DEPS_REQUIRED: '0'
-        run: |
-          set -euo pipefail
-          if [ -z "$CI_DEPS_APP_ID" ] || [ -z "$CI_DEPS_APP_KEY" ]; then
-            case "$CI_DEPS_REQUIRED" in
-              1 | true | TRUE | True | yes | YES | Yes)
-                echo "ERROR[CI_CREDENTIAL_REQUIRED]: CI_DEPENDENCIES_APP_ID/CI_DEPENDENCIES_APP_PRIVATE_KEY are declared required by this repository and are absent or empty" >&2
-                exit 1
-                ;;
-              *)
-                echo "NOT EXECUTED: CI_DEPENDENCIES_* secrets absent, no cross-repo credential minted"
-                exit 0
-                ;;
-            esac
-          fi
-          identity_root="$RUNNER_TEMP/flext-cross-repo-deps"
-          install -d -m 700 "$identity_root"
-          key_path="$identity_root/app-key.pem"
-          printf '%s\n' "$CI_DEPS_APP_KEY" > "$key_path.new"
-          chmod 600 "$key_path.new"
-          mv "$key_path.new" "$key_path"
-          b64url() {
-            openssl base64 -A | tr '+/' '-_' | tr -d '='
-          }
-          now=$(date +%s)
-          header='{"alg":"RS256","typ":"JWT"}'
-          payload=$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$CI_DEPS_APP_ID")
-          input="$(printf %s "$header" | b64url).$(printf %s "$payload" | b64url)"
-          signature=$(printf %s "$input" | openssl dgst -sha256 -sign "$key_path" | b64url)
-          jwt="$input.$signature"
-          # Credential mint without curl-pipe-to-shell (semgrep gha-curl-pipe-shell):
-          # responses land in a temp file and are parsed from disk, never piped.
-          response_file="$identity_root/github-api-response.json"
-          curl -sfS -X GET -H "Authorization: Bearer $jwt" -H "Accept: application/vnd.github+json" -o "$response_file" https://api.github.com/app/installations
-          installation_id=$(python3 -c 'import json, sys; entries = json.load(open(sys.argv[1])); assert len(entries) == 1, f"expected exactly one app installation, got {len(entries)}"; print(entries[0]["id"])' "$response_file")
-          curl -sfS -X POST -H "Authorization: Bearer $jwt" -H "Accept: application/vnd.github+json" -o "$response_file" "https://api.github.com/app/installations/$installation_id/access_tokens"
-          access_token=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["token"])' "$response_file")
-          rm -f "$response_file"
-          echo "::add-mask::$access_token"
-          git config --global url."https://x-access-token:${access_token}@github.com/".insteadOf "https://github.com/"
-          rm -f "$key_path"
-
-      - name: Boot
-        run: CI=Y make setup
-      - name: Release plan and guard
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: make release-plan
-  # End SECTION: release-plan job
-
-  # === SECTION: merge-guard job (managed) ===
-  merge-guard:
-    name: merge-guard
-    permissions:
-      contents: read
-    # Draft is the typed WIP state: no repository Action is selected until the
-    # same PR is promoted to Review with a non-WIP head.
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout promoted head
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 1
-          # Inspect the PR head commit, not the refs/pull/N/merge commit that
-          # actions/checkout selects by default on pull_request events; the
-          # merge commit subject would never carry the WIP marker.
-          ref: ${{ github.event.pull_request.head.sha }}
-      - name: Block WIP heads from protected integration branches
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          set -eu
-          case "$BASE_REF" in
-            dev|develop|0.12.0-dev)
-              ;;
-            *)
-              echo "Merge guard passed for $(git rev-parse HEAD) -> $BASE_REF"
-              exit 0
-              ;;
-          esac
-          subject=$(git log -1 --format=%s)
-          if printf '%s' "$subject" | grep -qiE '^\[WIP\]|^WIP|^wip'; then
-            echo "WIP head cannot merge into ${BASE_REF}: ${subject}"
-            exit 1
-          fi
-          echo "Merge guard passed for $(git rev-parse HEAD) -> $BASE_REF"
-  # End SECTION: merge-guard job

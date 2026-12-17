@@ -19,15 +19,15 @@
 - Project class: `domain`
 - Keywords: `clean-architecture`, `flext`, `integration`, `typed`
 - Main facades: `McbScriptsBaseCommandSettings`, `McbScriptsBaseSettings`,
-  `McbScriptsConstants`, `McbScriptsQltyCategory`, `McbScriptsService`,
-  `McbScriptsSettings`, `McbScriptsSeverity`
-- Alias exports: `c`, `r`, `s`
+  `McbScriptsConstants`, `McbScriptsModels`, `McbScriptsProtocols`,
+  `McbScriptsQltyCategory`, `McbScriptsService`, `McbScriptsSettings` (+3 more)
+- Alias exports: `c`, `m`, `p`, `r`, `s`, `t`, `u`
 - Public symbol exports: `McbResult`, `McbScriptsBaseCommandSettings`,
-  `McbScriptsBaseSettings`, `McbScriptsConstants`, `McbScriptsQltyCategory`,
-  `McbScriptsService`, `McbScriptsSettings`, `McbScriptsSeverity`, `McbService`,
-  `configure_logging` (+1 more)
-- Exported module shortcuts: `docs`, `qlty`
-- Generated module pages: `9`
+  `McbScriptsBaseSettings`, `McbScriptsConstants`, `McbScriptsModels`,
+  `McbScriptsProtocols`, `McbScriptsQltyCategory`, `McbScriptsService`,
+  `McbScriptsSettings`, `McbScriptsSeverity` (+5 more)
+- Exported module shortcuts: *none*
+- Generated module pages: `13`
 
 ## Next Pages
 

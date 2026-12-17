@@ -20,11 +20,14 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
+from flext_cli import cli, u as flext_u
+from flext_core import t
+
 _NAME: t.RegexPattern = re.compile(r"^[a-z0-9_-]+$")
+_ARGUMENTS_WITH_PROGRAM = 2
 
 
 def _repo_root() -> Path:
@@ -57,37 +60,61 @@ def _resolve(verb: str, what: str) -> Path | None:
 
 def _print_help(verb: str) -> int:
     handlers = [p for p in _handlers_for(verb) if p.suffix in {".py", ".sh"}]
-    print(f"{verb} WHAT=<selector>")
+    cli.print(f"{verb} WHAT=<selector>")
     for handler in handlers:
-        print(f"  {handler.stem}")
+        cli.print(f"  {handler.stem}")
     return 0
 
 
-def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        print("usage: dispatch.py <verb>", file=sys.stderr)
-        return 2
+def _parse_request(argv: list[str]) -> tuple[str, str] | None:
+    """Validate the dispatcher verb and selector input.
+
+    Returns:
+        The validated verb and selector, or ``None`` after reporting the error.
+
+    """
+    if len(argv) != _ARGUMENTS_WITH_PROGRAM:
+        cli.print("usage: dispatch.py <verb>", error=True)
+        return None
     verb = argv[1]
     if not _NAME.fullmatch(verb):
-        print(f"ERROR: invalid verb {verb!r}", file=sys.stderr)
-        return 2
+        cli.print(f"ERROR: invalid verb {verb!r}", error=True)
+        return None
     what = os.environ.get("WHAT", "").strip()
+    if what and not _NAME.fullmatch(what):
+        cli.print(f"ERROR: invalid WHAT {what!r}", error=True)
+        return None
+    return verb, what
+
+
+def main(argv: list[str]) -> int:
+    """Provide ``main``.
+
+    Returns:
+        The resulting ``int``.
+
+    """
+    parsed = _parse_request(argv)
+    if parsed is None:
+        return 2
+    verb, what = parsed
     if not what:
         return _print_help(verb)
-    if not _NAME.fullmatch(what):
-        print(f"ERROR: invalid WHAT {what!r}", file=sys.stderr)
-        return 2
     handler = _resolve(verb, what)
     if handler is None or not _contained(handler):
         _print_help(verb)
-        print(f"ERROR: unsupported {verb} WHAT={what}", file=sys.stderr)
+        cli.print(f"ERROR: unsupported {verb} WHAT={what}", error=True)
         return 2
     command = (
         [sys.executable, str(handler)]
         if handler.suffix == ".py"
         else ["bash", str(handler)]
     )
-    return subprocess.run(command, check=False, shell=False).returncode
+    result = flext_u.Cli.run_raw(command, capture=False)
+    if result.failure:
+        cli.print(result.error or "dispatcher command failed", error=True)
+        return 1
+    return result.value.outcome.raw_return_code
 
 
 if __name__ == "__main__":

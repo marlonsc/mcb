@@ -25,6 +25,7 @@ def parse_url(url: str) -> tuple[str, int] | None:
 
     Returns:
         The resulting ``tuple[str, int] | None``.
+
     """
     rest = url.rsplit("://", 1)[-1]
     rest = rest.rsplit("@", 1)[-1]
@@ -51,6 +52,7 @@ def load_services() -> dict[str, str]:
 
     Returns:
         The resulting ``dict[str, str]``.
+
     """
     if not CONFIG_PATH.is_file():
         return {}
@@ -63,6 +65,7 @@ def main() -> int:
 
     Returns:
         The resulting ``int``.
+
     """
     services = load_services()
     if not services:

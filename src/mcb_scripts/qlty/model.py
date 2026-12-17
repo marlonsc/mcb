@@ -10,7 +10,8 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from flext_core import m, t
-from mcb_scripts._constants import McbScriptsQltyCategory, McbScriptsSeverity
+
+from mcb_scripts.constants import McbScriptsQltyCategory, McbScriptsSeverity
 
 __all__ = ["McbScriptsQltyCategory", "McbScriptsSeverity"]
 
@@ -20,6 +21,7 @@ def _empty_str_mapping() -> Mapping[str, str]:
 
     Returns:
         The resulting ``Mapping[str, str]``.
+
     """
     return MappingProxyType({})
 
@@ -29,6 +31,7 @@ def _empty_json_mapping() -> t.JsonMapping:
 
     Returns:
         The resulting ``t.JsonMapping``.
+
     """
     return MappingProxyType({})
 
