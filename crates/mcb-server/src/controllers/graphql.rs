@@ -27,8 +27,7 @@ use crate::state::McbState;
 /// byte-identical for the render-time replacement to match.
 const PLAYGROUND_API_KEY_SENTINEL: &str = "AUTO_KEY";
 
-// Loco handlers must return the large loco_rs::Error; suppress here.
-#[allow(clippy::result_large_err)]
+#[allow(clippy::result_large_err)] // Why: Loco handlers must return the large loco_rs::Error.
 async fn graphql_playground() -> Result<Response> {
     let config = GraphQLPlaygroundConfig::new("/api/graphql")
         .with_header("X-API-Key", PLAYGROUND_API_KEY_SENTINEL);
