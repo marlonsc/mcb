@@ -152,6 +152,7 @@ builder. There is no raw SQL string.
   another repository, or a key without evidence. The bootstrap logs one WARNING naming
   the key, its row count and the reason. mcb has no admin data command, so moving such a
   key stays an operator decision.
+
 - **Atomic and complete:** one transaction moves the `project_id` of every table in
   `PROJECT_SCOPED_TABLES`:
   - the tables: `agent_sessions`, `branches`, `error_patterns`, `issue_labels`,
@@ -160,20 +161,26 @@ builder. There is no raw SQL string.
     `worktrees`;
   - a schema test keeps this list equal to every table that has a `project_id` column,
     minus `INDEX_NAMESPACE_TABLES`.
+
 - **Index tables untouched:** `INDEX_NAMESPACE_TABLES` (`collections`, `file_hashes`)
   are keyed by the index namespace, not by this id.
+
 - **Merge without loss:** no unique constraint of the moved tables includes
   `project_id`. When the canonical id already holds rows, the move is a merge that loses
   nothing, and the report says `merged`.
+
 - **The auto-created `projects` row:**
   - When no canonical row exists, the row of the first owned legacy id, in the order
     above, takes the canonical id.
   - Every other owned legacy row stays, and so do all of them when a canonical row
     exists. Each kept row is reported.
   - Nothing that was not moved is deleted.
+
 - **Idempotent:** a rerun moves nothing.
+
 - **Logging:** a move logs one INFO line with the total, the count per table and the kept
   legacy rows.
+
 - **Failures:** a storage error fails the bootstrap with the typed database error, and
   the transaction leaves the data unchanged.
 

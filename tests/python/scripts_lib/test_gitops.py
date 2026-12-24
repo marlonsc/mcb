@@ -6,6 +6,7 @@ SPDX-License-Identifier: MIT
 
 from __future__ import annotations
 
+import importlib
 import sys
 from pathlib import Path
 
@@ -13,7 +14,7 @@ import pytest
 from flext_cli import m as cli_m, p as cli_p
 from flext_core import p, r
 
-from mcb_scripts.gitops import (
+from tests import (
     McbScriptsGitOpsTarget,
     analyze,
     cached_render,
@@ -22,11 +23,14 @@ from mcb_scripts.gitops import (
     rendered_issues,
     summarize,
 )
-from tests.python.scripts_lib.matchers import run_command, tm
+from tests.python.scripts_lib import run_command, tm
 
 ROOT = Path(__file__).resolve().parents[3]
 _VIOLATION_LINE = 10
-SCRIPTS = ROOT / "scripts"
+_GITOPS_MODULE = "scripts.check.gitops"
+# The lazy package keeps submodules off its namespace, so patch targets
+# resolve the defining module object instead of a dotted attribute path.
+_GITOPS = importlib.import_module("mcb_scripts.gitops")
 
 
 def _write_k8s_file(root: Path, rel_path: str, content: str) -> Path:
@@ -121,10 +125,9 @@ spec:
 
 def test_command_skips_without_using_cluster_clis() -> None:
     """Test command skips without using cluster clis."""
-    command = SCRIPTS / "check" / "gitops.py"
-
     result = run_command(
-        [sys.executable, str(command), "run", "--root", str(ROOT)],
+        [sys.executable, "-m", _GITOPS_MODULE, "run", "--root", str(ROOT)],
+        cwd=ROOT,
     )
 
     assert result.outcome.raw_return_code == 0, result.stderr
@@ -137,7 +140,6 @@ def test_command_skips_without_using_cluster_clis() -> None:
 
 def test_command_fails_on_latest_image_policy_issue(temp_dir: Path) -> None:
     """Test command fails on latest image policy issue."""
-    command = SCRIPTS / "check" / "gitops.py"
     _write_k8s_file(
         temp_dir,
         "k8s/pod.yaml",
@@ -154,7 +156,8 @@ spec:
     )
 
     result = run_command(
-        [sys.executable, str(command), "run", "--root", str(temp_dir)],
+        [sys.executable, "-m", _GITOPS_MODULE, "run", "--root", str(temp_dir)],
+        cwd=ROOT,
     )
 
     assert result.outcome.raw_return_code == 1, result.stdout + result.stderr
@@ -208,7 +211,7 @@ def test_cached_render_writes_and_reuses_cache(
             ),
         )
 
-    monkeypatch.setattr("mcb_scripts.gitops._run_renderer", fake_run)
+    monkeypatch.setattr(_GITOPS, "_run_renderer", fake_run)
     first = cached_render(target)
     second = cached_render(target)
 
@@ -233,7 +236,7 @@ def test_missing_renderer_cli_is_a_red_issue(
     def fake_which(_tool: str) -> str | None:
         return None
 
-    monkeypatch.setattr("mcb_scripts.gitops.shutil.which", fake_which, raising=True)
+    monkeypatch.setattr(_GITOPS.shutil, "which", fake_which, raising=True)
 
     issues = rendered_issues(temp_dir / "k8s")
 
@@ -251,7 +254,7 @@ def test_render_timeout_is_a_red_issue(
     def fake_which(tool: str) -> str | None:
         return f"/usr/bin/{tool}"
 
-    monkeypatch.setattr("mcb_scripts.gitops.shutil.which", fake_which, raising=True)
+    monkeypatch.setattr(_GITOPS.shutil, "which", fake_which, raising=True)
 
     def fake_run(_cmd: list[str]) -> p.Result[cli_p.Cli.CommandOutput]:
         return r[cli_p.Cli.CommandOutput].ok(
@@ -266,7 +269,7 @@ def test_render_timeout_is_a_red_issue(
             ),
         )
 
-    monkeypatch.setattr("mcb_scripts.gitops._run_renderer", fake_run)
+    monkeypatch.setattr(_GITOPS, "_run_renderer", fake_run)
 
     issues = rendered_issues(temp_dir / "k8s")
 
@@ -284,7 +287,7 @@ def test_failed_render_is_a_red_issue(
     def fake_which(tool: str) -> str | None:
         return f"/usr/bin/{tool}"
 
-    monkeypatch.setattr("mcb_scripts.gitops.shutil.which", fake_which, raising=True)
+    monkeypatch.setattr(_GITOPS.shutil, "which", fake_which, raising=True)
 
     def fake_run(_cmd: list[str]) -> p.Result[cli_p.Cli.CommandOutput]:
         return r[cli_p.Cli.CommandOutput].ok(
@@ -299,7 +302,7 @@ def test_failed_render_is_a_red_issue(
             ),
         )
 
-    monkeypatch.setattr("mcb_scripts.gitops._run_renderer", fake_run)
+    monkeypatch.setattr(_GITOPS, "_run_renderer", fake_run)
 
     issues = rendered_issues(temp_dir / "k8s")
 

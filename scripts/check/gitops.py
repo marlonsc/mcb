@@ -21,9 +21,8 @@ from pathlib import Path
 from flext_cli import cli, m
 from flext_core import p
 
-from mcb_scripts.core import McbScriptsBaseCommandSettings, get_logger, r
-from mcb_scripts.gitops import summarize
-from mcb_scripts.settings import McbScriptsSettings
+from mcb_scripts import McbScriptsBaseCommandSettings, McbScriptsSettings, r
+from scripts import get_logger, summarize
 
 logger = get_logger(__name__)
 

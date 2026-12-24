@@ -2,4 +2,5 @@
 # GitOps drift gate (old `make check WHAT=gitops` selector).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-exec "$root/.venv/bin/python" "$root/scripts/check/gitops.py" run
+cd "$root"
+exec "$root/.venv/bin/python" -m scripts.check.gitops run

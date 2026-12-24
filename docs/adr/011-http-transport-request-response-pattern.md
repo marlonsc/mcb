@@ -73,7 +73,7 @@ Implement request-response pattern only in v0.1.0
 
 - Works for all core functionality (search, index, etc.)
 
-    2.**GET /MCP**: Return 501 Not Implemented with clear messaging
+  2.**GET /MCP**: Return 501 Not Implemented with clear messaging
 
 - Clients are explicitly informed SSE is not yet supported
 
@@ -94,7 +94,7 @@ Implement request-response pattern only in v0.1.0
 
 - Clients can implement polling for continuous updates if needed
 
-    2.**Reduced Complexity**
+  2.**Reduced Complexity**
 
 - SSE streaming adds significant complexity:
 
@@ -108,7 +108,7 @@ Implement request-response pattern only in v0.1.0
 
 - Request-response is simpler, more reliable, and easier to debug
 
-    3.**Sufficient Infrastructure**
+  3.**Sufficient Infrastructure**
 
 - Session management already implemented
 
@@ -118,7 +118,7 @@ Implement request-response pattern only in v0.1.0
 
 - No architectural changes needed for future SSE support
 
-    4.**Clear Communication**
+  4.**Clear Communication**
 
 - Returning 501 with explanation is honest and helpful
 
@@ -136,7 +136,7 @@ Implement request-response pattern only in v0.1.0
 
 - No breaking changes needed when SSE is added
 
-    2.**Lower Risk**
+  2.**Lower Risk**
 
 - Shipping v0.1.0 without SSE reduces complexity and bugs
 
@@ -144,7 +144,7 @@ Implement request-response pattern only in v0.1.0
 
 - SSE can be added in incremental v0.2.0 release
 
-    3.**Alternative Patterns Available**
+  3.**Alternative Patterns Available**
 
 - Clients can use polling with request-response
 
@@ -164,7 +164,7 @@ Implement request-response pattern only in v0.1.0
 
 - Clear versioning and feature roadmap
 
-    2.**Better User Experience**
+  2.**Better User Experience**
 
 - Explicit 501 response is better than misleading 200
 
@@ -172,7 +172,7 @@ Implement request-response pattern only in v0.1.0
 
 - No confusion about SSE vs polling
 
-    3.**Maintainability**
+  3.**Maintainability**
 
 - Simpler codebase easier to understand and modify
 
@@ -180,7 +180,7 @@ Implement request-response pattern only in v0.1.0
 
 - Fewer edge cases to handle
 
-    4.**Architecture Flexibility**
+  4.**Architecture Flexibility**
 
 - Infrastructure in place for future SSE implementation
 
@@ -198,7 +198,7 @@ Implement request-response pattern only in v0.1.0
 
 - SSE would be more efficient for server-pushed updates
 
-    2.**Incomplete Spec Compliance**
+  2.**Incomplete Spec Compliance**
 
 - MCP specification defines streaming as optional feature
 
@@ -206,7 +206,7 @@ Implement request-response pattern only in v0.1.0
 
 - May limit interoperability with certain MCP clients
 
-    3.**Feature Parity Gap**
+  3.**Feature Parity Gap**
 
 - Some MCP implementations may have SSE streaming
 
@@ -305,7 +305,7 @@ The following infrastructure is already in place:
 
 - Message buffering
 
-    2.**Message Buffering**(in POST handler)
+  2.**Message Buffering**(in POST handler)
 
 - Event ID generation
 
@@ -313,7 +313,7 @@ The following infrastructure is already in place:
 
 - Resumption support
 
-    3.**Error Handling**
+  3.**Error Handling**
 
 - McpError enum with NotImplemented variant
 

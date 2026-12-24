@@ -1,4 +1,5 @@
 {
+  "description": "@flext-generated: full",
   "audit": {
     "placeholder_patterns": [
       "(^|[^A-Za-z])TODO[ ]*:",

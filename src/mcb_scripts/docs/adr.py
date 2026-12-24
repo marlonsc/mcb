@@ -11,6 +11,8 @@ import re
 import tempfile
 from pathlib import Path
 
+__all__ = ["create_adr"]
+
 _ADR_NAME = re.compile(r"^(?P<number>[0-9]{3})-[a-z0-9-]+\.md$")
 _STATUS = re.compile(
     r"^(?:Proposed|Accepted|Rejected|Deprecated|Superseded by ADR-[0-9]{3})$",

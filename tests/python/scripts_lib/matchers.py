@@ -56,16 +56,14 @@ def run_command(
         RuntimeError: If the process cannot start or a checked command fails.
 
     """
-    options = cli_m.Cli.ProcessOptions(
+    request = cli_m.Cli.RunRequest(
+        cwd=cwd,
+        timeout=timeout,
+        check=False,
         env=None if env is None else dict(env),
         remove_env_keys=("BASH_ENV", "ENV"),
     )
-    result = flext_u.Cli.run_raw(
-        command,
-        cwd=cwd,
-        timeout=timeout,
-        options=options,
-    )
+    result = flext_u.Cli.run(command, request)
     if result.failure:
         msg = result.error or "command failed to start"
         raise RuntimeError(msg)

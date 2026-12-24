@@ -10,7 +10,7 @@ import os
 import stat
 from pathlib import Path
 
-from tests.python.scripts_lib.matchers import run_command
+from tests.python.scripts_lib import run_command
 
 ROOT = Path(__file__).resolve().parents[3]
 OPTIMIZER = ROOT / "scripts" / "dev-env-optimize.sh"

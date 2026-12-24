@@ -1,0 +1,52 @@
+{
+  "description": "@flext-generated: full",
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "internalChecksFilter": "strict",
+  "labels": [
+    "dependencies"
+  ],
+  "minimumReleaseAge": "10 days",
+  "mise": {
+    "enabled": false
+  },
+  "packageRules": [
+    {
+      "groupName": "github-actions",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "separateMajorMinor": false
+    },
+    {
+      "groupName": "python",
+      "matchManagers": [
+        "pep621",
+        "pip_requirements"
+      ],
+      "separateMajorMinor": false
+    },
+    {
+      "enabled": false,
+      "matchDepNames": [
+        "python"
+      ]
+    },
+    {
+      "matchPackageNames": [
+        "flext-cli",
+        "flext-core",
+        "flext-infra",
+        "flext-tests",
+        "soupsieve"
+      ],
+      "minimumReleaseAge": null
+    }
+  ],
+  "prConcurrentLimit": 5,
+  "schedule": [
+    "before 6am on monday"
+  ]
+}

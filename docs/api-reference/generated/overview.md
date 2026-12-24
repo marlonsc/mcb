@@ -1,12 +1,12 @@
 # mcb-scripts API Overview
 
+<!-- @flext-generated: full -->
+
 <!-- TOC START -->
 
 - [Next Pages](#next-pages)
 
 <!-- TOC END -->
-
-<!-- AUTO-GENERATED — DO NOT EDIT MANUALLY -->
 
 - Package: `mcb_scripts`
 - Version: `0.4.0`
@@ -18,14 +18,13 @@
   Python Modules, Typing :: Typed
 - Project class: `domain`
 - Keywords: `clean-architecture`, `flext`, `integration`, `typed`
-- Main facades: `McbScriptsBaseCommandSettings`, `McbScriptsBaseSettings`,
-  `McbScriptsConstants`, `McbScriptsModels`, `McbScriptsProtocols`,
-  `McbScriptsQltyCategory`, `McbScriptsService`, `McbScriptsSettings` (+3 more)
-- Alias exports: `c`, `m`, `p`, `r`, `s`, `t`, `u`
-- Public symbol exports: `McbResult`, `McbScriptsBaseCommandSettings`,
-  `McbScriptsBaseSettings`, `McbScriptsConstants`, `McbScriptsModels`,
-  `McbScriptsProtocols`, `McbScriptsQltyCategory`, `McbScriptsService`,
-  `McbScriptsSettings`, `McbScriptsSeverity` (+5 more)
+- Main facades: `McbScriptsConstants`, `McbScriptsQltyCategory`, `McbScriptsSeverity`,
+  `McbScriptsGitOpsSummary`, `McbScriptsGitOpsTarget`, `McbScriptsImageReference`,
+  `McbScriptsRenderOutcome`, `McbScriptsModels` (+7 more)
+- Alias exports: `c`, `r`, `m`, `p`, `s`, `t`, `u`
+- Public symbol exports: `McbScriptsConstants`, `McbScriptsQltyCategory`,
+  `McbScriptsSeverity`, `McbService`, `is_reachable`, `load_services`, `main`,
+  `parse_url`, `McbScriptsGitOpsSummary`, `McbScriptsGitOpsTarget` (+20 more)
 - Exported module shortcuts: *none*
 - Generated module pages: `13`
 

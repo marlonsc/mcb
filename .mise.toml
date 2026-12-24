@@ -1,4 +1,4 @@
-# @flext-generated: continuous
+# @flext-generated: full
 # @flext-owner: flext-infra/config/codegen.yaml + flext-infra/src/flext_infra/templates/project/base/.mise.toml.j2
 # @flext-adjust: edit the owner configuration or template; never this projection
 # @flext-regenerate: make check
@@ -25,6 +25,8 @@ min_version = "2026.12.1"
 [settings]
 minimum_release_age = "10d"
 lockfile = true
+# Provisioning is explicit in setup and upg; runtime never installs tools.
+auto_install = false
 # Project-selected tools precede inherited host paths through native Mise policy.
 activate_aggressive = true
 # The mise release moves only through mise.lock (`make upg`); a newer release
@@ -52,7 +54,6 @@ python = "3.13"
 "uv" = "latest"
 "github:direnv/direnv" = { version = "latest", bin = "direnv" }
 "taplo" = "latest"
-"aqua:ast-grep/ast-grep" = "latest"
 "gitleaks" = "latest"
 "aqua:boyter/scc" = "latest"
 "github:qltysh/qlty" = { version = "latest" }
@@ -60,5 +61,6 @@ python = "3.13"
 "github:microsoft/waza" = { version = "latest", version_prefix = "v" }
 "aqua:j178/prek" = "latest"
 "gh" = "latest"
-"github:marlon-costa-dc/beads" = { version = "1.3.4-dc.1", bin = "bd" }
+"github:rtk-ai/rtk" = { version = "latest", version_prefix = "v" }
+"aqua:ast-grep/ast-grep" = "latest"
 # End SECTION: tools

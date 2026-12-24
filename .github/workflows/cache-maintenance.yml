@@ -1,0 +1,97 @@
+# @flext-generated: full
+# === SECTION: header (managed) ===
+# Source: template (base/.github/workflows/cache-maintenance.yml.j2)
+# Free: no
+# End SECTION: header
+
+name: Cache maintenance
+
+# === SECTION: triggers (managed) ===
+# Source: operator order 2026-12-13. Manual only: it never runs on its own.
+# CI already evicts a cache that broke setup and prunes superseded entries
+# of its ref after every save. This workflow covers what CI cannot see:
+# report lists every Actions cache; prune deletes duplicates per scope and
+# ref and pull-request entries unused for retention_days (closed PRs); purge
+# deletes every entry. Run CI manually on the base to refill tool caches.
+"on":
+  workflow_dispatch:
+    inputs:
+      action:
+        description: report, prune or purge
+        required: true
+        type: choice
+        default: report
+        options: [report, prune, purge]
+      retention_days:
+        description: Days a pull-request cache may stay unused before prune deletes it
+        required: true
+        type: number
+        default: 7
+# End SECTION: triggers
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  maintain:
+    name: maintain
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write  # List and delete this repository's Actions caches.
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      ACTION: ${{ inputs.action }}
+      RETENTION_DAYS: ${{ inputs.retention_days }}
+    steps:
+      # One listing, then one decision per entry. The key's trailing segment
+      # is the commit (analysis) or lock hash (tools); the scope is the key
+      # without it, so "newest per scope and ref" keeps exactly one entry.
+      - name: Maintain Actions caches
+        shell: bash
+        run: |
+          set -euo pipefail
+          listing="${RUNNER_TEMP}/caches.tsv"
+          : > "${listing}"
+          page=1
+          while :; do
+            batch="$(gh api "repos/${REPOSITORY}/actions/caches?per_page=100&page=${page}&sort=last_accessed_at&direction=desc" \
+              --jq '.actions_caches[] | [.id, .ref, .key, .size_in_bytes, .last_accessed_at] | @tsv')"
+            [ -n "${batch}" ] || break
+            printf '%s\n' "${batch}" >> "${listing}"
+            page=$((page + 1))
+          done
+          {
+            echo "### Actions caches (${ACTION})"
+            echo
+            echo "| id | ref | key | MiB | last access |"
+            echo "| --- | --- | --- | --- | --- |"
+            awk -F'\t' '{ printf "| %s | %s | %s | %.1f | %s |\n", $1, $2, $3, $4 / 1048576, $5 }' "${listing}"
+          } >> "${GITHUB_STEP_SUMMARY}"
+          [ "${ACTION}" != "report" ] || exit 0
+          cutoff="$(date -u -d "${RETENTION_DAYS} days ago" +%Y-%m-%dT%H:%M:%SZ)"
+          declare -A newest=()
+          deleted=0
+          # The listing is newest first, so the first entry of a scope wins.
+          while IFS=$'\t' read -r id ref key _size accessed; do
+            [ -n "${id}" ] || continue
+            scope="${ref} ${key%-*}"
+            drop=false
+            if [ "${ACTION}" = "purge" ]; then
+              drop=true
+            elif [ -n "${newest[${scope}]:-}" ]; then
+              drop=true
+            elif [[ "${ref}" == refs/pull/* ]] && [[ "${accessed}" < "${cutoff}" ]]; then
+              drop=true
+            else
+              newest[${scope}]="${id}"
+            fi
+            if [ "${drop}" = true ]; then
+              gh api --method DELETE "repos/${REPOSITORY}/actions/caches/${id}" > /dev/null
+              echo "deleted ${id} ${ref} ${key}"
+              deleted=$((deleted + 1))
+            fi
+          done < "${listing}"
+          echo "${ACTION}: deleted ${deleted} cache entries" >> "${GITHUB_STEP_SUMMARY}"

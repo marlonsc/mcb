@@ -23,7 +23,7 @@ import re
 import sys
 from pathlib import Path
 
-from flext_cli import cli, u as flext_u
+from flext_cli import c as flext_c, cli, m as flext_m, u as flext_u
 from flext_core import t
 
 _NAME: t.RegexPattern = re.compile(r"^[a-z0-9_-]+$")
@@ -105,12 +105,26 @@ def main(argv: list[str]) -> int:
         _print_help(verb)
         cli.print(f"ERROR: unsupported {verb} WHAT={what}", error=True)
         return 2
+    # Python handlers import through the `scripts` package, so they run as
+    # modules from the project root, like this dispatcher itself.
+    project_root = _repo_root().parent
     command = (
-        [sys.executable, str(handler)]
+        [
+            sys.executable,
+            "-m",
+            ".".join(handler.relative_to(project_root).with_suffix("").parts),
+        ]
         if handler.suffix == ".py"
         else ["bash", str(handler)]
     )
-    result = flext_u.Cli.run_raw(command, capture=False)
+    result = flext_u.Cli.run(
+        command,
+        flext_m.Cli.RunRequest(
+            cwd=project_root,
+            check=False,
+            output=flext_c.Cli.ProcessOutputMode.INHERIT,
+        ),
+    )
     if result.failure:
         cli.print(result.error or "dispatcher command failed", error=True)
         return 1

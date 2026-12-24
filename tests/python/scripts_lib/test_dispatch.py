@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from flext_cli import p as cli_p
 
-from tests.python.scripts_lib.matchers import run_command
+from tests.python.scripts_lib import run_command
 
 ROOT = Path(__file__).resolve().parents[3]
 DISPATCHER = ROOT / "scripts" / "dispatch.py"

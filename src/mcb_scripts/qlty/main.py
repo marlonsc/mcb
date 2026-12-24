@@ -12,16 +12,13 @@ from pathlib import Path
 from flext_cli import cli, m
 from flext_core import p
 
-from mcb_scripts.core import get_logger, r
-from mcb_scripts.qlty.model import (
-    McbScriptsQltyCategory,
-    McbScriptsSarifIssue,
-    McbScriptsSeverity,
-)
+from mcb_scripts import McbScriptsSettings, r
+from mcb_scripts.core import get_logger
+from mcb_scripts.qlty import McbScriptsQltyCategory, McbScriptsSeverity
+from mcb_scripts.qlty.model import McbScriptsSarifIssue
 from mcb_scripts.qlty.parser import parse_sarif_file
 from mcb_scripts.qlty.report import analyze_issues
 from mcb_scripts.qlty.runner import run_qlty_check, run_qlty_smells
-from mcb_scripts.settings import McbScriptsSettings
 
 logger = get_logger(__name__)
 

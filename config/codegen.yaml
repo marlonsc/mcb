@@ -36,6 +36,17 @@ Infra:
         description: Repository guard checks (WHAT=all)
       - name: gitops
         description: GitOps drift gate (WHAT=all)
+    # Project toolchain additions, concatenated onto the flext-infra base.
+    # `make guard` (scripts/lib/mcb.sh) scans first-party Rust with ast-grep.
+    toolchain:
+      tools:
+      - name: ast-grep
+        selector: aqua:ast-grep/ast-grep
+        version: latest
+        version_probe:
+          binary: ast-grep
+          arguments: [ --version ]
+          pattern: "^ast-grep {version}$"
     layout:
       project_overrides:
         mcb-scripts:

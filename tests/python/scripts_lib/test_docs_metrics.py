@@ -9,8 +9,7 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-from mcb_scripts.docs.metrics import generate_metrics
-from mcb_scripts.docs.utils import get_project_root
+from tests import generate_metrics, get_project_root
 
 
 def test_generate_metrics_tracks_declared_sources_and_is_idempotent(

@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT
 
 from __future__ import annotations
 
-from mcb_scripts import McbScriptsService
+from tests import McbScriptsService
 
 
 class TestsMcbScriptsService(

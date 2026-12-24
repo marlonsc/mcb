@@ -1,10 +1,10 @@
 # mcb_scripts.logger
 
+<!-- @flext-generated: full -->
+
 <!-- TOC START -->
 
 <!-- TOC END -->
-
-<!-- AUTO-GENERATED — DO NOT EDIT MANUALLY -->
 
 ::: mcb_scripts.logger
 

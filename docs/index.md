@@ -1,5 +1,7 @@
 # mcb-scripts Documentation
 
+<!-- @flext-generated: full -->
+
 <!-- TOC START -->
 
 - [Start Here](#start-here)
@@ -9,8 +11,6 @@
 - [Governance Pointer](#governance-pointer)
 
 <!-- TOC END -->
-
-<!-- AUTO-GENERATED — DO NOT EDIT MANUALLY -->
 
 - Version: `0.4.0`
 - Project class: `domain`
@@ -45,17 +45,17 @@ required validation.
 
 ## Quality Gates
 
-Consult `make help` for the current command surface. Each verb performs its declared
-operation. `make setup` installs the committed frozen locks; only `make upg` resolves
-updates and writes locks. Ordinary validation uses `make check` (primary by default) and
-incremental `make tests`. Request `make check-full` and `make tests-full` on demand or
-when the active acceptance requires complete evidence. Both check forms converge
-generation, repairs and formatting locally before verifying their selected phase. In CI
-and commit hooks, checking runs without repairs or publication. Outside commit hooks,
-complete checking adds projection and documentation validation. Environment setup
-delegates tool provisioning to Mise and project/workspace installation to native uv
-declarations and locks. Python runs the installed project; no custom Python bootstrap or
-lock parser precedes installation.
+Consult `make help` for the current command surface. Keep bootstrap, internal recipes,
+hooks and CI direct. `make setup` installs the committed frozen locks; only `make upg`
+resolves updates and writes locks. After source changes, run `make gen` to regenerate
+managed files and lazy exports, then `make lints` and incremental `make tests`. Commit
+hooks and CI own `make check`. Run `make check-full` and `make tests-full` only on
+explicit operator request. Both check forms converge generation, repairs and formatting
+locally before verifying their selected phase. In CI and commit hooks, checking runs
+without repairs or publication. Outside commit hooks, complete checking adds projection
+and documentation validation. Environment setup delegates tool provisioning to Mise and
+project/workspace installation to native uv declarations and locks. Python runs the
+installed project; no custom Python bootstrap or lock parser precedes installation.
 
 See [`/flext/AGENTS.md`](https://github.com/flext-sh/flext/blob/0.12.0-dev/AGENTS.md)
 for the build, test, and Python quality gates.

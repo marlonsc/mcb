@@ -10,8 +10,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from mcb_scripts.core import r
-from mcb_scripts.qlty.model import McbScriptsSarifIssue, McbScriptsSeverity
+from mcb_scripts import r
+from mcb_scripts.qlty import McbScriptsSeverity
+from mcb_scripts.qlty.model import McbScriptsSarifIssue
 from mcb_scripts.qlty.strategies import get_strategy
 
 if TYPE_CHECKING:

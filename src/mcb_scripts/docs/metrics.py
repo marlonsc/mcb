@@ -18,6 +18,13 @@ from typing import Protocol, cast
 from flext_core import m
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
+__all__ = [
+    "McbScriptsMetricsCategory",
+    "McbScriptsMetricsConfig",
+    "generate_metrics",
+    "render_metrics",
+]
+
 
 class _RenderableTemplate(Protocol):
     """Typed view over the jinja template surface used here."""

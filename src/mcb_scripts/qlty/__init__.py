@@ -15,11 +15,10 @@ if TYPE_CHECKING:
     from mcb_scripts.qlty.model import McbScriptsQltyCategory, McbScriptsSeverity
 
 
-__all__: tuple[str, ...] = ("McbScriptsQltyCategory", "McbScriptsSeverity")
+_LAZY_IMPORTS: dict[str, str | tuple[str, str]] = {
+    "McbScriptsQltyCategory": ".model",
+    "McbScriptsSeverity": ".model",
+}
+__all__ = ("McbScriptsQltyCategory", "McbScriptsSeverity")
 
-install_lazy_exports(
-    __name__,
-    globals(),
-    {"McbScriptsQltyCategory": ".model", "McbScriptsSeverity": ".model"},
-    public_exports=__all__,
-)
+install_lazy_exports(__name__, globals(), _LAZY_IMPORTS)
