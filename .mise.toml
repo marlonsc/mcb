@@ -63,4 +63,5 @@ python = "3.13"
 "gh" = "latest"
 "github:rtk-ai/rtk" = { version = "latest", version_prefix = "v" }
 "aqua:ast-grep/ast-grep" = "latest"
+"github:marlon-costa-dc/beads" = { version = "1.3.4-dc.1", bin = "bd" }
 # End SECTION: tools

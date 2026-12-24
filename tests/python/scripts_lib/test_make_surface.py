@@ -7,6 +7,8 @@ SPDX-License-Identifier: MIT
 from __future__ import annotations
 
 import os
+import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -15,6 +17,21 @@ from flext_cli import cli, p as cli_p, t as flext_t
 from tests.python.scripts_lib import run_command
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def _venv_console_script(name: str) -> str:
+    """Resolve a console script beside the running interpreter.
+
+    The interpreter lives in the environment's platform script directory
+    (``bin`` or ``Scripts``), where ``make setup`` installs console scripts.
+
+    Returns:
+        The absolute path of the installed console script.
+
+    """
+    found = shutil.which(name, path=str(Path(sys.executable).parent))
+    assert found is not None, f"{name} is not installed beside {sys.executable}"
+    return found
 
 
 def _json_list(value: flext_t.JsonValue) -> list[flext_t.JsonValue]:
@@ -100,7 +117,7 @@ def test_tree_is_at_generator_fixed_point() -> None:
     """Test tree is at generator fixed point."""
     result = run_command(
         [
-            str(ROOT / ".venv" / "bin" / "flext-infra"),
+            _venv_console_script("flext-infra"),
             "codegen",
             "conform",
             "--root",

@@ -38,6 +38,8 @@ Infra:
         description: GitOps drift gate (WHAT=all)
     # Project toolchain additions, concatenated onto the flext-infra base.
     # `make guard` (scripts/lib/mcb.sh) scans first-party Rust with ast-grep.
+    # mcb tracks a Beads ledger (.beads/, scripts/context/validate-beads-policy.sh),
+    # so its checkout provisions the pinned bd fork that ledger's schema needs.
     toolchain:
       tools:
       - name: ast-grep
@@ -47,9 +49,34 @@ Infra:
           binary: ast-grep
           arguments: [ --version ]
           pattern: "^ast-grep {version}$"
+      - name: beads
+        selector: github:marlon-costa-dc/beads
+        # Exact: the -dc fork must match the schema the shared ledgers run.
+        version: 1.3.4-dc.1
+        form: table
+        bin: bd
+        version_probe:
+          binary: bd
+          arguments: [ version ]
+          pattern: "^bd version {version} "
     layout:
       project_overrides:
         mcb-scripts:
+          # Track only the Beads team config; Dolt data, runtime state, JSONL
+          # exports and the Beads credential key stay local.
+          gitignore_additions:
+          - "!.beads/"
+          - ".beads/*"
+          - ".beads/.*"
+          - "!.beads/config.yaml"
+          - "!.beads/metadata.json"
+          - "!.beads/identity.toml"
+          - ".beads/proxieddb/"
+          - ".beads-credential-key"
+          - ".beads.gate.lock"
+          - ".dolt/"
+          - ".doltcfg/"
+          - ".dolt_dropped_databases/"
           keep_root_files:
           - CODEBUDDY.md
           - QODER.md
