@@ -47,9 +47,10 @@ pub use org::{
 };
 pub use plan::{PlanEntityRepository, PlanRegistry, PlanReviewRegistry, PlanVersionRegistry};
 pub use project::{
-    ProjectCrudRepository, ProjectDecisionRepository, ProjectDependencyRepository,
-    ProjectIssueRepository, ProjectKeyRepository, ProjectPhaseRepository, ProjectRekeyReport,
-    ProjectRepository,
+    CheckoutIdentity, ProjectCrudRepository, ProjectDecisionRepository,
+    ProjectDependencyRepository, ProjectIssueRepository, ProjectKeyRepository,
+    ProjectPhaseRepository, ProjectRekeyReport, ProjectRekeyRequest, ProjectRepository,
+    UnownedProjectKey,
 };
 pub use vcs::{
     AgentAssignmentManager, VcsBranchRegistry, VcsEntityRepository, VcsRepositoryRegistry,

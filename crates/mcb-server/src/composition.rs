@@ -11,7 +11,8 @@
 use std::sync::Arc;
 
 use mcb_domain::ports::{
-    EmbeddingProvider, HybridSearchProvider, IndexingOperationsInterface, ProjectKeyRepository,
+    CheckoutIdentity, EmbeddingProvider, HybridSearchProvider, IndexingOperationsInterface,
+    ProjectKeyRepository, ProjectRekeyRequest, RepositoryRegistryProvider,
     ValidationOperationsInterface, VectorStoreProvider,
 };
 use mcb_domain::registry::admin_operations::{
@@ -21,9 +22,6 @@ use mcb_domain::registry::admin_operations::{
 use mcb_domain::registry::database::{DatabaseRepositories, resolve_database_repositories};
 use mcb_domain::registry::project_detection::{
     ProjectDetectionServiceConfig, resolve_project_detection_service,
-};
-use mcb_domain::registry::repository_registry::{
-    RepositoryRegistryProviderConfig, resolve_repository_registry_provider,
 };
 use mcb_domain::registry::services::{
     resolve_agent_session_service, resolve_context_service, resolve_indexing_service,
@@ -41,8 +39,7 @@ use crate::mcp_server::{McpEntityRepositories, McpServer, McpServices};
 use crate::state::McpServerBootstrap;
 use crate::tools::{ExecutionFlow, RuntimeDefaults, ToolHandlers};
 use mcb_utils::constants::{
-    DEFAULT_DATABASE_PROVIDER, DEFAULT_LANGUAGE_PROVIDER, DEFAULT_NAMESPACE,
-    DEFAULT_REPOSITORY_REGISTRY_PROVIDER, DEFAULT_VCS_PROVIDER,
+    DEFAULT_DATABASE_PROVIDER, DEFAULT_LANGUAGE_PROVIDER, DEFAULT_NAMESPACE, DEFAULT_VCS_PROVIDER,
 };
 
 /// Shared providers resolved before MCP server composition.
@@ -55,6 +52,9 @@ pub struct McpBootstrapProviders {
     pub hybrid_search: Arc<dyn HybridSearchProvider>,
     /// Execution flow selected from runtime MCP configuration.
     pub execution_flow: ExecutionFlow,
+    /// Host repository registry (ADR-060). Production resolves the linkme
+    /// `ai-hub` provider; tests inject one that cannot reach the host registry.
+    pub repository_registry: Arc<dyn RepositoryRegistryProvider>,
 }
 
 /// Build MCP server and dashboard/auth ports from decomposed DI parts.
@@ -91,12 +91,9 @@ pub async fn build_mcp_server_bootstrap(
     let mcp_services = build_mcp_services(registry_ctx, &repos, providers.hybrid_search)?;
 
     // 4. Discover the workspace defaults and move data under legacy project ids
-    let repository_registry = resolve_repository_registry_provider(
-        &RepositoryRegistryProviderConfig::new(DEFAULT_REPOSITORY_REGISTRY_PROVIDER),
-    )?;
     let runtime_defaults = RuntimeDefaults::discover(
         mcp_services.vcs.as_ref(),
-        repository_registry.as_ref(),
+        providers.repository_registry.as_ref(),
         Some(providers.execution_flow),
     )
     .await;
@@ -117,8 +114,10 @@ pub async fn build_mcp_server_bootstrap(
     })
 }
 
-/// Move the data stored under the workspace's legacy project ids to its
+/// Move this checkout's data stored under its legacy project ids to its
 /// resolved project id (ADR-060), logging one INFO line with the counts.
+/// A legacy id whose rows this checkout cannot prove it owns stays where it
+/// is, with one WARNING naming it.
 ///
 /// # Errors
 ///
@@ -134,8 +133,27 @@ async fn migrate_legacy_project_ids(
         return Ok(());
     }
     let report = project_keys
-        .rekey_project(&defaults.legacy_project_ids, project_id)
+        .rekey_project(&ProjectRekeyRequest {
+            legacy_ids: defaults.legacy_project_ids.clone(),
+            canonical_id: project_id.to_owned(),
+            checkout: CheckoutIdentity {
+                repo_id: defaults.repo_id.clone(),
+                workspace_root: defaults.workspace_root.clone(),
+                origin_path: defaults.origin_path.clone(),
+            },
+        })
         .await?;
+    for unowned in &report.unowned {
+        let detail = format!(
+            "legacy project id '{}' holds {} rows that were not moved to '{project_id}': {}",
+            unowned.key, unowned.rows, unowned.reason,
+        );
+        mcb_domain::warn!(
+            "ProjectKeyMigration",
+            "legacy project id not owned by this checkout (ADR-060)",
+            &detail
+        );
+    }
     if report.total() > 0 || !report.kept_legacy_projects.is_empty() {
         let detail = format!(
             "{} rows moved from {:?} to '{project_id}' (merged: {}, per table: {:?}, legacy project rows kept: {:?})",

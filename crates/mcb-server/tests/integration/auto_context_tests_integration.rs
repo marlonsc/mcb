@@ -6,7 +6,6 @@ use mcb_domain::registry::hybrid_search::{
     HybridSearchProviderConfig, resolve_hybrid_search_provider,
 };
 use mcb_domain::registry::vcs::{VcsProviderConfig, resolve_vcs_provider};
-use mcb_providers::repository_registry::AiHubRepositoryRegistry;
 use mcb_server::args::{SearchArgs, SearchResource};
 use mcb_server::handlers::SearchHandler;
 use mcb_server::tools::RuntimeDefaults;
@@ -19,6 +18,7 @@ use serial_test::serial;
 
 use crate::utils::test_fixtures::create_test_mcb_state;
 use mcb_domain::utils::tests::mcp_assertions::error_text;
+use mcb_domain::utils::tests::utils::TestResult;
 
 /// Resolve VCS provider via domain registry
 fn resolve_default_vcs() -> Option<Arc<dyn mcb_domain::ports::VcsProvider>> {
@@ -28,9 +28,11 @@ fn resolve_default_vcs() -> Option<Arc<dyn mcb_domain::ports::VcsProvider>> {
     .ok()
 }
 
-/// AI Hub registry adapter on a host where AI Hub is not installed (ADR-060).
-fn absent_registry() -> AiHubRepositoryRegistry {
-    AiHubRepositoryRegistry::under_managed_roots(&[])
+/// AI Hub registry adapter confined to an empty home, as on a host where AI
+/// Hub is not installed (ADR-060).
+fn absent_registry()
+-> mcb_domain::error::Result<Arc<dyn mcb_domain::ports::RepositoryRegistryProvider>> {
+    crate::utils::test_fixtures::isolated_repository_registry()
 }
 
 /// Resolve hybrid search via domain registry
@@ -112,11 +114,11 @@ fn detect_agent_program_from_env() -> String {
 
 #[rstest]
 #[tokio::test]
-async fn test_ide_probe_runtime_defaults() {
+async fn test_ide_probe_runtime_defaults() -> TestResult {
     let probe_enabled = std::env::var("MCB_IDE_PROBE").ok().as_deref() == Some("1");
     if !probe_enabled {
         assert!(!probe_enabled, "probe is disabled unless MCB_IDE_PROBE=1");
-        return;
+        return Ok(());
     }
 
     let Some(provider) = resolve_default_vcs() else {
@@ -126,11 +128,11 @@ async fn test_ide_probe_runtime_defaults() {
             !detected.is_empty(),
             "fallback agent program detection should return a value"
         );
-        return;
+        return Ok(());
     };
     let defaults = RuntimeDefaults::discover_from_path(
         &*provider,
-        &absent_registry(),
+        &*absent_registry()?,
         Some(Path::new(mcb_repo_root())),
         None,
     )
@@ -142,6 +144,7 @@ async fn test_ide_probe_runtime_defaults() {
         !agent_program.is_empty(),
         "runtime default discovery should return an agent program"
     );
+    Ok(())
 }
 
 #[rstest]
@@ -295,13 +298,13 @@ async fn test_search_with_explicit_collection_still_works() {
 
 #[rstest]
 #[tokio::test]
-async fn test_context_fields_populated_in_defaults() {
+async fn test_context_fields_populated_in_defaults() -> TestResult {
     let Some(provider) = resolve_default_vcs() else {
-        return;
+        return Ok(());
     };
     let defaults = RuntimeDefaults::discover_from_path(
         &*provider,
-        &absent_registry(),
+        &*absent_registry()?,
         Some(Path::new(mcb_repo_root())),
         None,
     )
@@ -311,32 +314,34 @@ async fn test_context_fields_populated_in_defaults() {
     assert!(defaults.repo_id.is_some());
     assert!(defaults.workspace_root.is_some());
     assert!(defaults.operator_id.is_some());
+    Ok(())
 }
 
 #[rstest]
 #[tokio::test]
-async fn test_org_id_from_git_remote() {
+async fn test_org_id_from_git_remote() -> TestResult {
     let Some(provider) = resolve_default_vcs() else {
-        return;
+        return Ok(());
     };
     let defaults = RuntimeDefaults::discover_from_path(
         &*provider,
-        &absent_registry(),
+        &*absent_registry()?,
         Some(Path::new(mcb_repo_root())),
         None,
     )
     .await;
 
     assert!(defaults.org_id.is_some());
+    Ok(())
 }
 
 /// Without AI Hub on the host the project id still comes from the git remote
 /// (ADR-060: the registry is consulted only through AI Hub, never its file).
 #[rstest]
 #[tokio::test]
-async fn test_project_id_from_git_remote_without_ai_hub() {
+async fn test_project_id_from_git_remote_without_ai_hub() -> TestResult {
     let Some(provider) = resolve_default_vcs() else {
-        return;
+        return Ok(());
     };
     let origin = Command::new("git")
         .args(["remote", "get-url", "origin"])
@@ -350,7 +355,7 @@ async fn test_project_id_from_git_remote_without_ai_hub() {
 
     let defaults = RuntimeDefaults::discover_from_path(
         &*provider,
-        &absent_registry(),
+        &*absent_registry()?,
         Some(Path::new(mcb_repo_root())),
         None,
     )
@@ -362,4 +367,5 @@ async fn test_project_id_from_git_remote_without_ai_hub() {
     let (owner, repo) = expected;
     assert_eq!(defaults.project_id, Some(format!("{owner}/{repo}")));
     assert_eq!(defaults.legacy_project_ids, vec![repo]);
+    Ok(())
 }

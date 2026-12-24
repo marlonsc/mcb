@@ -72,7 +72,8 @@ pub fn capture_vcs_context() -> VcsContext {
 /// - SCP-style `git@host:owner/repo.git` and SSH-config aliases `alias:owner/repo.git`;
 /// - `ssh://`, `git://`, `http://` and `https://` URLs, with optional user and port.
 ///
-/// Returns `None` for local paths, `file://` URLs and remotes without both parts.
+/// Returns `None` for local paths (Windows drive paths included), `file://`
+/// URLs and remotes without both parts.
 #[must_use]
 pub fn parse_org_and_project_from_remote_url(url: &str) -> Option<(String, String)> {
     let url = url.trim();
@@ -92,7 +93,10 @@ pub fn parse_org_and_project_from_remote_url(url: &str) -> Option<(String, Strin
         }
         None => {
             let (host, path) = url.split_once(':')?;
-            if host.is_empty() || host.contains('/') {
+            // Why the drive check: `C:/repo` and `C:\repo` are Windows paths,
+            // not SCP remotes on a host named `C`.
+            let drive = host.len() == 1 && host.chars().all(|c| c.is_ascii_alphabetic());
+            if host.is_empty() || host.contains('/') || drive {
                 return None;
             }
             path

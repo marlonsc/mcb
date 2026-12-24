@@ -122,6 +122,7 @@ pub async fn create_real_domain_services() -> Option<(McbState, tempfile::TempDi
             vector_store: vector_store_provider,
             hybrid_search,
             execution_flow: ExecutionFlow::ServerHybrid,
+            repository_registry: super::test_fixtures::isolated_repository_registry().ok()?,
         },
     )
     .await

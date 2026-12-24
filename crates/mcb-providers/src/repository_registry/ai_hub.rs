@@ -181,7 +181,13 @@ fn is_executable(path: &Path) -> bool {
 mcb_domain::register_repository_registry_provider!(
     mcb_utils::constants::DEFAULT_REPOSITORY_REGISTRY_PROVIDER,
     "AI Hub repository registry through its public CLI",
-    |_config| Ok(std::sync::Arc::new(
-        AiHubRepositoryRegistry::from_environment()
-    ))
+    |config| Ok(std::sync::Arc::new(match config.home.as_deref() {
+        // Why no XDG_DATA_HOME here: an explicit home must isolate the lookup
+        // completely from the process environment.
+        Some(home) => AiHubRepositoryRegistry::under_managed_roots(&managed_roots(
+            Some(Path::new(home)),
+            None
+        )),
+        None => AiHubRepositoryRegistry::from_environment(),
+    }))
 );

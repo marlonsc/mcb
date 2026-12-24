@@ -270,8 +270,17 @@ registry does not hold yet is registered through
 `ai-hub repositories detect --apply --path <root> --as-json`. When AI Hub is not
 installed under its managed roots, fails, or misses its 30-second deadline, the server
 logs a WARNING and uses `owner/repo` of `origin`, the same key form the registry uses.
-At boot, data stored under the workspace's older ids (its repository name, or the other
-key form) moves to the resolved id in one transaction. See
+At boot, data stored under the workspace's older ids (its repository name, the former
+HTTPS form, or the other key form) moves to the resolved id in one transaction, but only
+for an id whose rows name this checkout and no other repository. An id without that
+proof stays, with a WARNING naming it.
+
+The auto-created `projects` row of a legacy id is the one exception to the move:
+
+- it moves only when the resolved id has no `projects` row yet;
+- if several legacy ids have one, only the first in precedence order moves.
+
+Any other legacy `projects` row stays in place and is reported. See
 [ADR 060](adr/060-ai-hub-repository-registry-consumer.md).
 
 ### Explicit override

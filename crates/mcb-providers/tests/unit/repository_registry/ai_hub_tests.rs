@@ -87,3 +87,26 @@ fn snapshot_matches_the_same_repository_through_any_remote(#[case] remote: &str)
         None
     );
 }
+
+/// An explicit home replaces the process home and XDG data home entirely:
+/// only that home's managed roots are searched.
+#[cfg(unix)]
+#[rstest]
+fn configured_home_confines_the_lookup() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().expect("temp home");
+    let config = RepositoryRegistryProviderConfig::new(DEFAULT_REPOSITORY_REGISTRY_PROVIDER)
+        .with_home(home.path().to_string_lossy());
+    let empty = resolve_repository_registry_provider(&config).expect("provider resolves");
+    assert!(!empty.is_available());
+
+    let bin = home.path().join(".local/bin");
+    std::fs::create_dir_all(&bin).expect("managed root");
+    let executable = bin.join("ai-hub");
+    std::fs::write(&executable, "#!/bin/sh\nexit 1\n").expect("executable file");
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
+        .expect("executable mode");
+    let installed = resolve_repository_registry_provider(&config).expect("provider resolves");
+    assert!(installed.is_available());
+}

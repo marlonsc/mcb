@@ -194,6 +194,14 @@ async fn build_bootstrap(
         )
         .map_err(|e| Box::new(loco_rs::Error::string(&e.to_string())))?;
 
+    let repository_registry =
+        mcb_domain::registry::repository_registry::resolve_repository_registry_provider(
+            &mcb_domain::registry::repository_registry::RepositoryRegistryProviderConfig::new(
+                mcb_utils::constants::DEFAULT_REPOSITORY_REGISTRY_PROVIDER,
+            ),
+        )
+        .map_err(|e| Box::new(loco_rs::Error::string(&e.to_string())))?;
+
     let bootstrap = build_mcp_server_bootstrap(
         &resolution_ctx,
         Arc::clone(&resolution_ctx.db),
@@ -202,6 +210,7 @@ async fn build_bootstrap(
             vector_store: Arc::clone(&resolution_ctx.vector_store_provider),
             hybrid_search,
             execution_flow,
+            repository_registry,
         },
     )
     .await

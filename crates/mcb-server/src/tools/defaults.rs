@@ -95,9 +95,12 @@ pub struct RuntimeDefaults {
     /// Project identifier: the AI Hub registry project id of the workspace
     /// (ADR-060), else `owner/repo` of its git remote.
     pub project_id: Option<String>,
-    /// Other ids the workspace's stored data may carry (the repository name
-    /// used before ADR-060 and the other key form); never `project_id`.
+    /// Other ids the workspace's stored data may carry, in migration
+    /// precedence order (ADR-060 D6); never `project_id`.
     pub legacy_project_ids: Vec<String>,
+    /// Lowercased `owner/repo` path of the Git origin, the identity the
+    /// project-key migration checks stored rows against.
+    pub origin_path: Option<String>,
 }
 
 impl RuntimeDefaults {
@@ -172,15 +175,13 @@ impl RuntimeDefaults {
             .as_ref()
             .map(|(owner, repo)| format!("{owner}/{repo}"));
         let auto_project_id = registered_project_id.or(remote_project_id);
-        // Ids this workspace's data may carry from before ADR-060 or from the
-        // other key form; the composition root moves them to `project_id`.
         let legacy_project_ids = identity
             .as_ref()
-            .map(|(owner, repo)| vec![repo.clone(), format!("{owner}/{repo}")])
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|legacy| Some(legacy) != auto_project_id.as_ref())
-            .collect();
+            .map(|(owner, repo)| legacy_project_ids(owner, repo, auto_project_id.as_deref()))
+            .unwrap_or_default();
+        let origin_path = identity
+            .as_ref()
+            .map(|(owner, repo)| format!("{owner}/{repo}").to_ascii_lowercase());
         let org_id = identity.map(|(owner, _)| owner);
 
         Self {
@@ -200,8 +201,28 @@ impl RuntimeDefaults {
             org_id,
             project_id: auto_project_id,
             legacy_project_ids,
+            origin_path,
         }
     }
+}
+
+/// Ids this checkout's data may carry, in migration precedence order: the
+/// repository path stored before ADR-060 by the SCP parser, the first segment
+/// after the owner that the former HTTPS parser stored for nested groups, and
+/// the `owner/repo` form. `project_id` itself is never a candidate.
+fn legacy_project_ids(owner: &str, repo: &str, project_id: Option<&str>) -> Vec<String> {
+    let mut candidates = vec![repo.to_owned()];
+    if let Some((first, _)) = repo.split_once('/') {
+        candidates.push(first.to_owned());
+    }
+    candidates.push(format!("{owner}/{repo}"));
+    let mut unique = Vec::new();
+    for candidate in candidates {
+        if Some(candidate.as_str()) != project_id && !unique.contains(&candidate) {
+            unique.push(candidate);
+        }
+    }
+    unique
 }
 
 /// Discover the workspace root by walking up the directory tree.
