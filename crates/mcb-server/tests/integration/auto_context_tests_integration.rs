@@ -369,3 +369,134 @@ async fn test_project_id_from_git_remote_without_ai_hub() -> TestResult {
     assert_eq!(defaults.legacy_project_ids, vec![repo]);
     Ok(())
 }
+
+/// Legacy project ids are offered in precedence order (ADR-060 D6): the
+/// repository path the SCP parser stored, the first segment after the owner
+/// that the former HTTPS parser stored for nested groups, then `owner/repo`
+/// when it is not the resolved id. Discovered on a real Git checkout.
+#[rstest]
+#[case("git@github.com:owner/repo.git", "owner/repo", &["repo"])]
+#[case("https://gitlab.com/group/sub/repo.git", "group/sub/repo", &["sub/repo", "sub"])]
+#[case("git@gitlab.com:group/sub/repo.git", "group/sub/repo", &["sub/repo", "sub"])]
+#[tokio::test]
+async fn test_legacy_project_ids_follow_precedence(
+    #[case] origin: &str,
+    #[case] project_id: &str,
+    #[case] legacy: &[&str],
+) -> TestResult {
+    let provider = resolve_vcs_provider(&VcsProviderConfig::new(
+        mcb_utils::constants::DEFAULT_VCS_PROVIDER,
+    ))?;
+    let checkout = tempfile::tempdir()?;
+    // Why the commit: the Git provider opens only a repository with a HEAD.
+    for args in [
+        vec!["init", "--quiet"],
+        vec![
+            "-c",
+            "user.name=mcb",
+            "-c",
+            "user.email=mcb@example.invalid",
+            "commit",
+            "--allow-empty",
+            "--quiet",
+            "-m",
+            "init",
+        ],
+        vec!["remote", "add", "origin", origin],
+    ] {
+        let status = Command::new("git")
+            .args(&args)
+            .current_dir(checkout.path())
+            .status()?;
+        assert!(status.success(), "git {args:?}");
+    }
+
+    let defaults = RuntimeDefaults::discover_from_path(
+        &*provider,
+        &*absent_registry()?,
+        Some(checkout.path()),
+        None,
+    )
+    .await;
+
+    assert_eq!(defaults.project_id.as_deref(), Some(project_id));
+    let expected: Vec<String> = legacy.iter().map(|id| (*id).to_owned()).collect();
+    assert_eq!(defaults.legacy_project_ids, expected);
+    Ok(())
+}
+
+/// When the registry key is not `owner/repo` (an alias such as `repo-alias`),
+/// `owner/repo` itself becomes the last legacy candidate (ADR-060 D6). The
+/// managed `ai-hub` here is a contract fixture under a temporary home that
+/// prints AI Hub's documented `RepositoriesShowReport` JSON.
+#[cfg(unix)]
+#[rstest]
+#[tokio::test]
+async fn test_owner_repo_is_the_last_legacy_id_under_a_registry_alias() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    use mcb_domain::registry::repository_registry::{
+        RepositoryRegistryProviderConfig, resolve_repository_registry_provider,
+    };
+
+    let provider = resolve_vcs_provider(&VcsProviderConfig::new(
+        mcb_utils::constants::DEFAULT_VCS_PROVIDER,
+    ))?;
+    let checkout = tempfile::tempdir()?;
+    for args in [
+        vec!["init", "--quiet"],
+        vec![
+            "-c",
+            "user.name=mcb",
+            "-c",
+            "user.email=mcb@example.invalid",
+            "commit",
+            "--allow-empty",
+            "--quiet",
+            "-m",
+            "init",
+        ],
+        vec![
+            "remote",
+            "add",
+            "origin",
+            "git@gitlab.com:group/sub/repo.git",
+        ],
+    ] {
+        let status = Command::new("git")
+            .args(&args)
+            .current_dir(checkout.path())
+            .status()?;
+        assert!(status.success(), "git {args:?}");
+    }
+    let home = tempfile::tempdir()?;
+    let bin = home.path().join(".local/bin");
+    std::fs::create_dir_all(&bin)?;
+    let ai_hub = bin.join("ai-hub");
+    std::fs::write(
+        &ai_hub,
+        "#!/bin/sh\nprintf '%s' '{\"registry_file\":\"repositories.yaml\",\"projects\":{\"repo-alias\":{\"canonical_remote\":\"https://gitlab.com/group/sub/repo.git\"}}}'\n",
+    )?;
+    std::fs::set_permissions(&ai_hub, std::fs::Permissions::from_mode(0o755))?;
+    let registry = resolve_repository_registry_provider(
+        &RepositoryRegistryProviderConfig::new(
+            mcb_utils::constants::DEFAULT_REPOSITORY_REGISTRY_PROVIDER,
+        )
+        .with_home(home.path().to_string_lossy()),
+    )?;
+
+    let defaults =
+        RuntimeDefaults::discover_from_path(&*provider, &*registry, Some(checkout.path()), None)
+            .await;
+
+    assert_eq!(defaults.project_id.as_deref(), Some("repo-alias"));
+    assert_eq!(
+        defaults.legacy_project_ids,
+        vec![
+            "sub/repo".to_owned(),
+            "sub".to_owned(),
+            "group/sub/repo".to_owned()
+        ]
+    );
+    Ok(())
+}
