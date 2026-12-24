@@ -26,6 +26,8 @@ fn defaults() -> RuntimeDefaults {
         client_session_id: None,
         org_id: None,
         project_id: None,
+        legacy_project_ids: Vec::new(),
+        origin_path: None,
     }
 }
 
@@ -43,6 +45,8 @@ fn empty_defaults() -> RuntimeDefaults {
         client_session_id: None,
         org_id: None,
         project_id: None,
+        legacy_project_ids: Vec::new(),
+        origin_path: None,
     }
 }
 

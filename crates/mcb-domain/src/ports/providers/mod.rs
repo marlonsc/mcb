@@ -20,6 +20,8 @@ pub mod language_chunking;
 pub mod metrics;
 /// Project detection provider ports.
 pub mod project_detection;
+/// Repository registry provider ports (ADR-060).
+pub mod repository_registry;
 /// Version control system provider ports.
 pub mod vcs;
 /// Vector store provider ports.
@@ -35,5 +37,8 @@ pub use hybrid_search::{HybridSearchProvider, HybridSearchResult};
 pub use language_chunking::LanguageChunkingProvider;
 pub use metrics::{MetricLabels, MetricsError, MetricsProvider, MetricsProviderExt, MetricsResult};
 pub use project_detection::ProjectDetector;
+pub use repository_registry::{
+    RegisteredRepository, RepositoryRegistryProvider, RepositoryRegistrySnapshot,
+};
 pub use vcs::VcsProvider;
 pub use vector_store::{VectorStoreAdmin, VectorStoreBrowser, VectorStoreProvider};

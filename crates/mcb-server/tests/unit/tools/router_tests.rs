@@ -177,6 +177,10 @@ async fn boot_discovers_workspace_from_nested_path() {
 
     let defaults = RuntimeDefaults::discover_from_path(
         &vcs,
+        &*match crate::utils::test_fixtures::isolated_repository_registry() {
+            Ok(registry) => registry,
+            Err(error) => panic!("isolated repository registry: {error}"),
+        },
         Some(nested.as_path()),
         Some(ExecutionFlow::StdioOnly),
     )
@@ -213,6 +217,8 @@ fn workspace_root_override_sets_repo_path() {
         client_session_id: None,
         org_id: None,
         project_id: None,
+        legacy_project_ids: Vec::new(),
+        origin_path: None,
     };
     let overrides = HashMap::from([("workspace_root".to_owned(), "/ws".to_owned())]);
 

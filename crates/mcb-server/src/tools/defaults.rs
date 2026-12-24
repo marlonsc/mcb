@@ -8,13 +8,14 @@ use std::str::FromStr;
 
 use uuid::Uuid;
 
-use mcb_domain::ports::VcsProvider;
+use mcb_domain::ports::{RepositoryRegistryProvider, VcsProvider};
 use mcb_utils::constants::ide::{
     IDE_CLAUDE_CODE, IDE_CURSOR, IDE_MCB_STDIO, IDE_OPENCODE, IDE_VSCODE,
 };
 use mcb_utils::constants::protocol::{
     EXECUTION_FLOW_HYBRID, EXECUTION_FLOW_SERVER_HYBRID, EXECUTION_FLOW_STDIO_ONLY,
 };
+use mcb_utils::utils::vcs_context::parse_org_and_project_from_remote_url;
 
 /// Valid execution flow modes for MCP tool dispatch.
 ///
@@ -91,21 +92,33 @@ pub struct RuntimeDefaults {
     pub client_session_id: Option<String>,
     /// Organization identifier auto-detected from git remote.
     pub org_id: Option<String>,
-    /// Project identifier auto-detected from git remote.
+    /// Project identifier: the AI Hub registry project id of the workspace
+    /// (ADR-060), else `owner/repo` of its git remote.
     pub project_id: Option<String>,
+    /// Other ids the workspace's stored data may carry, in migration
+    /// precedence order (ADR-060 D6); never `project_id`.
+    pub legacy_project_ids: Vec<String>,
+    /// Lowercased `owner/repo` path of the Git origin, the identity the
+    /// project-key migration checks stored rows against.
+    pub origin_path: Option<String>,
 }
 
 impl RuntimeDefaults {
     /// Discover runtime defaults once at server boot.
-    pub async fn discover(vcs: &dyn VcsProvider, execution_flow: Option<ExecutionFlow>) -> Self {
+    pub async fn discover(
+        vcs: &dyn VcsProvider,
+        registry: &dyn RepositoryRegistryProvider,
+        execution_flow: Option<ExecutionFlow>,
+    ) -> Self {
         let cwd = std::env::current_dir().ok();
-        Self::discover_from_path(vcs, cwd.as_deref(), execution_flow).await
+        Self::discover_from_path(vcs, registry, cwd.as_deref(), execution_flow).await
     }
 
     /// Discover runtime defaults from a given path.
     ///
     /// # Arguments
     /// * `vcs` - VCS provider for repository discovery
+    /// * `registry` - Host repository registry (ADR-060)
     /// * `cwd` - Current working directory (optional)
     /// * `execution_flow` - Execution flow mode (optional)
     ///
@@ -113,6 +126,7 @@ impl RuntimeDefaults {
     /// `RuntimeDefaults` with discovered values
     pub async fn discover_from_path(
         vcs: &dyn VcsProvider,
+        registry: &dyn RepositoryRegistryProvider,
         cwd: Option<&Path>,
         execution_flow: Option<ExecutionFlow>,
     ) -> Self {
@@ -139,10 +153,36 @@ impl RuntimeDefaults {
 
         let (agent_program, client_session_id) = detect_ide();
 
-        let (org_id, auto_project_id) = workspace_root
+        let origin = workspace_root.as_deref().and_then(git_origin_url);
+        let identity = origin
             .as_deref()
-            .and_then(extract_org_and_project_from_git_remote)
-            .map_or((None, None), |(org, proj)| (Some(org), Some(proj)));
+            .and_then(parse_org_and_project_from_remote_url);
+        if workspace_root.is_some() && identity.is_none() {
+            mcb_domain::warn!(
+                "RuntimeDefaults",
+                "the workspace has no parseable Git origin; no project id is discovered (ADR-060)"
+            );
+        }
+        let registered_project_id = match (workspace_root.as_deref(), origin.as_deref()) {
+            (Some(root), Some(origin)) if identity.is_some() => {
+                registered_project_id(registry, Path::new(root), origin).await
+            }
+            _ => None,
+        };
+        // Why owner/repo: the fallback must be the same key form the registry
+        // writes, so data never splits between hosts with and without AI Hub.
+        let remote_project_id = identity
+            .as_ref()
+            .map(|(owner, repo)| format!("{owner}/{repo}"));
+        let auto_project_id = registered_project_id.or(remote_project_id);
+        let legacy_project_ids = identity
+            .as_ref()
+            .map(|(owner, repo)| legacy_project_ids(owner, repo, auto_project_id.as_deref()))
+            .unwrap_or_default();
+        let origin_path = identity
+            .as_ref()
+            .map(|(owner, repo)| format!("{owner}/{repo}").to_ascii_lowercase());
+        let org_id = identity.map(|(owner, _)| owner);
 
         Self {
             workspace_root,
@@ -160,8 +200,29 @@ impl RuntimeDefaults {
             execution_flow,
             org_id,
             project_id: auto_project_id,
+            legacy_project_ids,
+            origin_path,
         }
     }
+}
+
+/// Ids this checkout's data may carry, in migration precedence order: the
+/// repository path stored before ADR-060 by the SCP parser, the first segment
+/// after the owner that the former HTTPS parser stored for nested groups, and
+/// the `owner/repo` form. `project_id` itself is never a candidate.
+fn legacy_project_ids(owner: &str, repo: &str, project_id: Option<&str>) -> Vec<String> {
+    let mut candidates = vec![repo.to_owned()];
+    if let Some((first, _)) = repo.split_once('/') {
+        candidates.push(first.to_owned());
+    }
+    candidates.push(format!("{owner}/{repo}"));
+    let mut unique = Vec::new();
+    for candidate in candidates {
+        if Some(candidate.as_str()) != project_id && !unique.contains(&candidate) {
+            unique.push(candidate);
+        }
+    }
+    unique
 }
 
 /// Discover the workspace root by walking up the directory tree.
@@ -224,8 +285,47 @@ fn detect_ide() -> (String, Option<String>) {
     (IDE_MCB_STDIO.to_owned(), None)
 }
 
-/// Extract org and project from `git remote get-url origin` in the given directory.
-fn extract_org_and_project_from_git_remote(workspace_root: &str) -> Option<(String, String)> {
+/// Project id the AI Hub registry holds for the workspace (ADR-060).
+///
+/// Reads the registry through AI Hub and, when no entry names the
+/// workspace's origin, asks AI Hub to register the checkout. Without AI Hub
+/// on the host, or when AI Hub refuses, the caller keeps the git-remote
+/// discovery and the reason is logged.
+async fn registered_project_id(
+    registry: &dyn RepositoryRegistryProvider,
+    workspace_root: &Path,
+    origin: &str,
+) -> Option<String> {
+    if !registry.is_available() {
+        mcb_domain::warn!(
+            "RuntimeDefaults",
+            "AI Hub is not installed under its managed roots; the project id comes from the git remote (ADR-060)"
+        );
+        return None;
+    }
+    let lookup = async {
+        let shown = registry.show(None).await?;
+        if let Some(project_id) = shown.project_for_remote(origin) {
+            return Ok(Some(project_id.to_owned()));
+        }
+        let registered = registry.register(workspace_root).await?;
+        Ok::<_, mcb_domain::error::Error>(registered.project_for_remote(origin).map(str::to_owned))
+    };
+    match lookup.await {
+        Ok(project_id) => project_id,
+        Err(error) => {
+            mcb_domain::warn!(
+                "RuntimeDefaults",
+                "AI Hub repository registry failed or timed out; the project id comes from the git remote (ADR-060)",
+                &error
+            );
+            None
+        }
+    }
+}
+
+/// `git remote get-url origin` of the given directory.
+fn git_origin_url(workspace_root: &str) -> Option<String> {
     let output = std::process::Command::new("git")
         .args(["remote", "get-url", "origin"])
         .current_dir(workspace_root)
@@ -238,51 +338,8 @@ fn extract_org_and_project_from_git_remote(workspace_root: &str) -> Option<(Stri
         return None;
     }
 
-    let url = String::from_utf8_lossy(&output.stdout);
-    parse_org_and_project_from_remote_url(url.trim())
-}
-
-/// Parse org and project name from a git remote URL.
-///
-/// Supports formats:
-/// - `git@github.com:owner/repo.git`
-/// - SSH-alias remotes like `github-neptor:owner/repo.git`
-/// - `https://github.com/owner/repo.git`
-/// - `https://github.com/owner/repo`
-#[must_use]
-pub fn parse_org_and_project_from_remote_url(url: &str) -> Option<(String, String)> {
-    let url = url.trim();
-    parse_ssh_remote(url).or_else(|| parse_https_remote(url))
-}
-
-/// Parse `git@host:owner/repo.git` and generic SSH-alias `host:owner/repo.git` remotes.
-///
-/// Why: remotes declared as SSH config aliases (e.g. `github-neptor:owner/repo.git`)
-/// are the same SCP-style syntax as `git@host:...` and must resolve identically.
-fn parse_ssh_remote(url: &str) -> Option<(String, String)> {
-    let (host, path) = url.split_once(':')?;
-    if host.trim().is_empty() || url.starts_with(':') {
-        return None;
-    }
-    let (org, project) = path.trim_end_matches(".git").split_once('/')?;
-    if org.is_empty() || project.is_empty() {
-        return None;
-    }
-    Some((org.to_owned(), project.to_owned()))
-}
-
-/// Parse `https://host/owner/repo(.git)` style HTTP(S) remotes.
-fn parse_https_remote(url: &str) -> Option<(String, String)> {
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return None;
-    }
-    let segments: Vec<&str> = url.split("//").nth(1)?.split('/').skip(1).collect();
-    let [org, project, ..] = segments.as_slice() else {
-        return None;
-    };
-    let project = project.trim_end_matches(".git");
-    if org.is_empty() || project.is_empty() {
-        return None;
-    }
-    Some(((*org).to_owned(), project.to_owned()))
+    // Why the filter: Git prints the remote name itself when `origin` has no
+    // URL, and that placeholder is not a remote.
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .filter(|origin| !origin.is_empty() && origin != "origin")
 }

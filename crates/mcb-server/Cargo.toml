@@ -97,7 +97,6 @@ sha2 = { workspace = true }
 notify = { workspace = true }
 
 # Async streaming for HTTP SSE
-futures = { workspace = true }
 async-stream = { workspace = true }
 tokio-util = { workspace = true }
 

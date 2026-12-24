@@ -20,7 +20,7 @@ use crate::ports::repositories::issue::IssueEntityRepository;
 use crate::ports::repositories::memory::MemoryRepository;
 use crate::ports::repositories::org::OrgEntityRepository;
 use crate::ports::repositories::plan::PlanEntityRepository;
-use crate::ports::repositories::project::ProjectRepository;
+use crate::ports::repositories::project::{ProjectKeyRepository, ProjectRepository};
 use crate::ports::repositories::vcs::VcsEntityRepository;
 
 // ---------------------------------------------------------------------------
@@ -123,6 +123,8 @@ pub struct DatabaseRepositories {
     pub org_entity: Arc<dyn OrgEntityRepository>,
     /// Repository for file hash entities.
     pub file_hash: Arc<dyn FileHashRepository>,
+    /// Project-key migration of project-scoped data (ADR-060).
+    pub project_keys: Arc<dyn ProjectKeyRepository>,
 }
 
 /// Registry entry for a database repository provider.

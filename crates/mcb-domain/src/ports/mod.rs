@@ -61,7 +61,8 @@ pub use providers::{
     AnalysisFinding, CodeAnalyzer, CryptoProvider, EmbeddingProvider, EncryptedData,
     HttpClientConfig, HttpClientProvider, HybridSearchProvider, HybridSearchResult,
     LanguageChunkingProvider, MetricLabels, MetricsError, MetricsProvider, MetricsProviderExt,
-    MetricsResult, ProjectDetector, ProviderConfigManagerInterface, VcsProvider, VectorStoreAdmin,
+    MetricsResult, ProjectDetector, ProviderConfigManagerInterface, RegisteredRepository,
+    RepositoryRegistryProvider, RepositoryRegistrySnapshot, VcsProvider, VectorStoreAdmin,
     VectorStoreBrowser, VectorStoreProvider,
 };
 
@@ -69,14 +70,15 @@ pub use providers::{
 pub use repositories::{
     AgentAssignmentManager, AgentCheckpointRepository, AgentEventRepository, AgentRepository,
     AgentSessionQuery, AgentSessionRepository, ApiKeyInfo, ApiKeyRegistry, AuthRepositoryPort,
-    FileHashRepository, FtsSearchResult, IndexRepository, IndexStats, IssueCommentRegistry,
-    IssueEntityRepository, IssueLabelAssignmentManager, IssueLabelRegistry, IssueRegistry,
-    MemoryRepository, OrgEntityRepository, OrgRegistry, PlanEntityRepository, PlanRegistry,
-    PlanReviewRegistry, PlanVersionRegistry, ProjectCrudRepository, ProjectDecisionRepository,
-    ProjectDependencyRepository, ProjectIssueRepository, ProjectPhaseRepository, ProjectRepository,
-    TeamMemberManager, TeamRegistry, TimelineQuery, TransitionRepository, UserRegistry,
-    UserWithApiKey, VcsBranchRegistry, VcsEntityRepository, VcsRepositoryRegistry,
-    VcsWorktreeRegistry, WorkflowSessionRepository,
+    CheckoutIdentity, FileHashRepository, FtsSearchResult, IndexRepository, IndexStats,
+    IssueCommentRegistry, IssueEntityRepository, IssueLabelAssignmentManager, IssueLabelRegistry,
+    IssueRegistry, MemoryRepository, OrgEntityRepository, OrgRegistry, PlanEntityRepository,
+    PlanRegistry, PlanReviewRegistry, PlanVersionRegistry, ProjectCrudRepository,
+    ProjectDecisionRepository, ProjectDependencyRepository, ProjectIssueRepository,
+    ProjectKeyRepository, ProjectPhaseRepository, ProjectRekeyReport, ProjectRekeyRequest,
+    ProjectRepository, TeamMemberManager, TeamRegistry, TimelineQuery, TransitionRepository,
+    UnownedProjectKey, UserRegistry, UserWithApiKey, VcsBranchRegistry, VcsEntityRepository,
+    VcsRepositoryRegistry, VcsWorktreeRegistry, WorkflowSessionRepository,
 };
 
 // --- Services ---

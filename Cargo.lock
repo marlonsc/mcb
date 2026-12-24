@@ -4175,7 +4175,6 @@ dependencies = [
  "clap",
  "dashmap",
  "fastembed",
- "futures",
  "health",
  "hostname",
  "http-body-util",

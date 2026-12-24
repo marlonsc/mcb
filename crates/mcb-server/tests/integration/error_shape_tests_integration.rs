@@ -115,8 +115,11 @@ async fn create_test_mcb_state() -> Option<(McbState, tempfile::TempDir)> {
             vector_store: Arc::clone(&resolution_ctx.vector_store_provider),
             hybrid_search,
             execution_flow: ExecutionFlow::ServerHybrid,
+            repository_registry: crate::utils::test_fixtures::isolated_repository_registry()
+                .ok()?,
         },
     )
+    .await
     .ok()?;
     let state = bootstrap.into_mcb_state();
     Some((state, temp_dir))

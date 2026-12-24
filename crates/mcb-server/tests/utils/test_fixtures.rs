@@ -9,13 +9,16 @@
 
 use std::sync::Arc;
 
-use mcb_domain::ports::{EmbeddingProvider, VectorStoreProvider};
+use mcb_domain::ports::{EmbeddingProvider, RepositoryRegistryProvider, VectorStoreProvider};
 use mcb_domain::registry::ServiceResolutionContext;
 use mcb_domain::registry::database::{DatabaseProviderConfig, resolve_database_provider};
 use mcb_domain::registry::embedding::{EmbeddingProviderConfig, resolve_embedding_provider};
 use mcb_domain::registry::events::{EventBusProviderConfig, resolve_event_bus_provider};
 use mcb_domain::registry::hybrid_search::{
     HybridSearchProviderConfig, resolve_hybrid_search_provider,
+};
+use mcb_domain::registry::repository_registry::{
+    RepositoryRegistryProviderConfig, resolve_repository_registry_provider,
 };
 use mcb_domain::registry::vector_store::{
     VectorStoreProviderConfig, resolve_vector_store_provider,
@@ -225,6 +228,26 @@ pub async fn create_test_mcb_state() -> Option<(McbState, TempDir)> {
     super::domain_services::create_real_domain_services().await
 }
 
+/// AI Hub repository registry confined to an empty home (ADR-060).
+///
+/// Resolved through the domain registry like production, but its managed
+/// roots are those of a fresh empty directory, so a test never reaches the
+/// host's `ai-hub` executable or writes the operator's registry.
+///
+/// # Errors
+///
+/// Returns an error if the temporary home or the provider cannot be created.
+pub fn isolated_repository_registry()
+-> mcb_domain::error::Result<Arc<dyn RepositoryRegistryProvider>> {
+    let home = tempfile::tempdir()?;
+    resolve_repository_registry_provider(
+        &RepositoryRegistryProviderConfig::new(
+            mcb_utils::constants::DEFAULT_REPOSITORY_REGISTRY_PROVIDER,
+        )
+        .with_home(home.path().to_string_lossy()),
+    )
+}
+
 // ---------------------------------------------------------------------------
 // create_test_mcp_server
 // ---------------------------------------------------------------------------
@@ -290,8 +313,10 @@ pub async fn create_test_mcp_server() -> Result<(McpServer, TempDir), Box<dyn st
             vector_store: vector_store_provider,
             hybrid_search,
             execution_flow: ExecutionFlow::ServerHybrid,
+            repository_registry: isolated_repository_registry()?,
         },
-    )?;
+    )
+    .await?;
     let server = Arc::unwrap_or_clone(bootstrap.mcp_server);
 
     Ok((server, temp_dir))

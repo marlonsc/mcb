@@ -78,6 +78,11 @@ pub mod database;
 /// Project type detection providers
 pub mod project_detection;
 
+/// Repository registry providers (ADR-060)
+///
+/// Reads and registers repositories through the AI Hub public interface.
+pub mod repository_registry;
+
 /// Git-related providers for repository operations
 ///
 /// Provides submodule discovery with recursive traversal.

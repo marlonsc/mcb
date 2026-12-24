@@ -62,6 +62,9 @@ pub const DEFAULT_LANGUAGE_PROVIDER: &str = "universal";
 /// Registry provider name for Git VCS.
 pub const DEFAULT_VCS_PROVIDER: &str = "git";
 
+/// Registry provider name for the AI Hub repository registry (ADR-060).
+pub const DEFAULT_REPOSITORY_REGISTRY_PROVIDER: &str = "ai-hub";
+
 /// Registry provider name for hybrid search.
 pub const DEFAULT_HYBRID_SEARCH_PROVIDER: &str = "default";
 

@@ -83,6 +83,7 @@ fn spawn_mcb_serve(db_path: &std::path::Path) -> Child {
             ),
         )
         .env("RUST_LOG", "info")
+        .envs(crate::isolated_home_env(db_path))
         .stderr(Stdio::piped())
         .stdout(Stdio::piped());
     for key in ["RUST_TEST_THREADS", "THREADS", "SCOPE", "RELEASE"] {

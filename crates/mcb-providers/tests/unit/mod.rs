@@ -6,6 +6,7 @@ mod analysis;
 mod database;
 mod hybrid_search;
 mod project_detection;
+mod repository_registry;
 mod vcs;
 mod vector_store;
 mod workflow;

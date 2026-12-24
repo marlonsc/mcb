@@ -38,8 +38,7 @@ use crate::handlers::{
 };
 use crate::hooks::HookProcessor;
 use crate::tools::{
-    ExecutionFlow, RuntimeDefaults, ToolExecutionContext, ToolHandlers, create_tool_list,
-    route_tool_call,
+    RuntimeDefaults, ToolExecutionContext, ToolHandlers, create_tool_list, route_tool_call,
 };
 
 /// Core MCP server implementation
@@ -111,16 +110,14 @@ impl McpServer {
     ///
     /// Handlers are pre-wired by the composition root ([`crate::composition`])
     /// and injected fully built, keeping `Arc` construction out of the server.
+    /// The composition root discovers `runtime_defaults` before calling this,
+    /// on the async runtime that owns their I/O.
     #[must_use]
     pub fn new(
         services: McpServices,
         handlers: ToolHandlers,
-        vcs: &Arc<dyn VcsProvider>,
-        execution_flow: Option<ExecutionFlow>,
+        runtime_defaults: RuntimeDefaults,
     ) -> Self {
-        let runtime_defaults =
-            futures::executor::block_on(RuntimeDefaults::discover(vcs.as_ref(), execution_flow));
-
         Self {
             services,
             handlers,

@@ -15,6 +15,8 @@ pub mod index;
 pub mod observation;
 /// Project repository implementation.
 pub mod project;
+/// Project-key migration implementation (ADR-060).
+pub mod project_key;
 /// Database repository bundle registry integration.
 pub mod registry;
 
@@ -28,6 +30,8 @@ pub use index::SeaOrmIndexRepository;
 pub use observation::SeaOrmObservationRepository;
 /// `SeaORM` project repository.
 pub use project::SeaOrmProjectRepository;
+/// `SeaORM` project-key migration.
+pub use project_key::SeaOrmProjectKeyRepository;
 
 // Sub-modules containing the macro-generated trait implementations.
 mod issues;

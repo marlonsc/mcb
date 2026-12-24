@@ -18,6 +18,7 @@ use serial_test::serial;
 
 use crate::utils::test_fixtures::create_test_mcb_state;
 use mcb_domain::utils::tests::mcp_assertions::error_text;
+use mcb_domain::utils::tests::utils::TestResult;
 
 /// Resolve VCS provider via domain registry
 fn resolve_default_vcs() -> Option<Arc<dyn mcb_domain::ports::VcsProvider>> {
@@ -25,6 +26,13 @@ fn resolve_default_vcs() -> Option<Arc<dyn mcb_domain::ports::VcsProvider>> {
         mcb_utils::constants::DEFAULT_VCS_PROVIDER,
     ))
     .ok()
+}
+
+/// AI Hub registry adapter confined to an empty home, as on a host where AI
+/// Hub is not installed (ADR-060).
+fn absent_registry()
+-> mcb_domain::error::Result<Arc<dyn mcb_domain::ports::RepositoryRegistryProvider>> {
+    crate::utils::test_fixtures::isolated_repository_registry()
 }
 
 /// Resolve hybrid search via domain registry
@@ -106,11 +114,11 @@ fn detect_agent_program_from_env() -> String {
 
 #[rstest]
 #[tokio::test]
-async fn test_ide_probe_runtime_defaults() {
+async fn test_ide_probe_runtime_defaults() -> TestResult {
     let probe_enabled = std::env::var("MCB_IDE_PROBE").ok().as_deref() == Some("1");
     if !probe_enabled {
         assert!(!probe_enabled, "probe is disabled unless MCB_IDE_PROBE=1");
-        return;
+        return Ok(());
     }
 
     let Some(provider) = resolve_default_vcs() else {
@@ -120,11 +128,15 @@ async fn test_ide_probe_runtime_defaults() {
             !detected.is_empty(),
             "fallback agent program detection should return a value"
         );
-        return;
+        return Ok(());
     };
-    let defaults =
-        RuntimeDefaults::discover_from_path(&*provider, Some(Path::new(mcb_repo_root())), None)
-            .await;
+    let defaults = RuntimeDefaults::discover_from_path(
+        &*provider,
+        &*absent_registry()?,
+        Some(Path::new(mcb_repo_root())),
+        None,
+    )
+    .await;
 
     let agent_program = defaults.agent_program.unwrap_or_default();
     println!("AGENT_PROGRAM={agent_program}");
@@ -132,6 +144,7 @@ async fn test_ide_probe_runtime_defaults() {
         !agent_program.is_empty(),
         "runtime default discovery should return an agent program"
     );
+    Ok(())
 }
 
 #[rstest]
@@ -285,29 +298,205 @@ async fn test_search_with_explicit_collection_still_works() {
 
 #[rstest]
 #[tokio::test]
-async fn test_context_fields_populated_in_defaults() {
+async fn test_context_fields_populated_in_defaults() -> TestResult {
     let Some(provider) = resolve_default_vcs() else {
-        return;
+        return Ok(());
     };
-    let defaults =
-        RuntimeDefaults::discover_from_path(&*provider, Some(Path::new(mcb_repo_root())), None)
-            .await;
+    let defaults = RuntimeDefaults::discover_from_path(
+        &*provider,
+        &*absent_registry()?,
+        Some(Path::new(mcb_repo_root())),
+        None,
+    )
+    .await;
 
     assert!(defaults.session_id.is_some());
     assert!(defaults.repo_id.is_some());
     assert!(defaults.workspace_root.is_some());
     assert!(defaults.operator_id.is_some());
+    Ok(())
 }
 
 #[rstest]
 #[tokio::test]
-async fn test_org_id_from_git_remote() {
+async fn test_org_id_from_git_remote() -> TestResult {
     let Some(provider) = resolve_default_vcs() else {
-        return;
+        return Ok(());
     };
-    let defaults =
-        RuntimeDefaults::discover_from_path(&*provider, Some(Path::new(mcb_repo_root())), None)
-            .await;
+    let defaults = RuntimeDefaults::discover_from_path(
+        &*provider,
+        &*absent_registry()?,
+        Some(Path::new(mcb_repo_root())),
+        None,
+    )
+    .await;
 
     assert!(defaults.org_id.is_some());
+    Ok(())
+}
+
+/// Without AI Hub on the host the project id still comes from the git remote
+/// (ADR-060: the registry is consulted only through AI Hub, never its file).
+#[rstest]
+#[tokio::test]
+async fn test_project_id_from_git_remote_without_ai_hub() -> TestResult {
+    let Some(provider) = resolve_default_vcs() else {
+        return Ok(());
+    };
+    let origin = Command::new("git")
+        .args(["remote", "get-url", "origin"])
+        .current_dir(mcb_repo_root())
+        .output()
+        .expect("git remote get-url origin");
+    let expected = mcb_utils::utils::vcs_context::parse_org_and_project_from_remote_url(
+        String::from_utf8_lossy(&origin.stdout).trim(),
+    )
+    .expect("the mcb checkout has a parseable origin");
+
+    let defaults = RuntimeDefaults::discover_from_path(
+        &*provider,
+        &*absent_registry()?,
+        Some(Path::new(mcb_repo_root())),
+        None,
+    )
+    .await;
+
+    // The fallback key has the registry's `owner/repo` form, and both the
+    // pre-ADR-060 repository name and that form are offered for migration
+    // only when they differ from it.
+    let (owner, repo) = expected;
+    assert_eq!(defaults.project_id, Some(format!("{owner}/{repo}")));
+    assert_eq!(defaults.legacy_project_ids, vec![repo]);
+    Ok(())
+}
+
+/// Legacy project ids are offered in precedence order (ADR-060 D6): the
+/// repository path the SCP parser stored, the first segment after the owner
+/// that the former HTTPS parser stored for nested groups, then `owner/repo`
+/// when it is not the resolved id. Discovered on a real Git checkout.
+#[rstest]
+#[case("git@github.com:owner/repo.git", "owner/repo", &["repo"])]
+#[case("https://gitlab.com/group/sub/repo.git", "group/sub/repo", &["sub/repo", "sub"])]
+#[case("git@gitlab.com:group/sub/repo.git", "group/sub/repo", &["sub/repo", "sub"])]
+#[tokio::test]
+async fn test_legacy_project_ids_follow_precedence(
+    #[case] origin: &str,
+    #[case] project_id: &str,
+    #[case] legacy: &[&str],
+) -> TestResult {
+    let provider = resolve_vcs_provider(&VcsProviderConfig::new(
+        mcb_utils::constants::DEFAULT_VCS_PROVIDER,
+    ))?;
+    let checkout = tempfile::tempdir()?;
+    // Why the commit: the Git provider opens only a repository with a HEAD.
+    for args in [
+        vec!["init", "--quiet"],
+        vec![
+            "-c",
+            "user.name=mcb",
+            "-c",
+            "user.email=mcb@example.invalid",
+            "commit",
+            "--allow-empty",
+            "--quiet",
+            "-m",
+            "init",
+        ],
+        vec!["remote", "add", "origin", origin],
+    ] {
+        let status = Command::new("git")
+            .args(&args)
+            .current_dir(checkout.path())
+            .status()?;
+        assert!(status.success(), "git {args:?}");
+    }
+
+    let defaults = RuntimeDefaults::discover_from_path(
+        &*provider,
+        &*absent_registry()?,
+        Some(checkout.path()),
+        None,
+    )
+    .await;
+
+    assert_eq!(defaults.project_id.as_deref(), Some(project_id));
+    let expected: Vec<String> = legacy.iter().map(|id| (*id).to_owned()).collect();
+    assert_eq!(defaults.legacy_project_ids, expected);
+    Ok(())
+}
+
+/// When the registry key is not `owner/repo` (an alias such as `repo-alias`),
+/// `owner/repo` itself becomes the last legacy candidate (ADR-060 D6). The
+/// managed `ai-hub` here is a contract fixture under a temporary home that
+/// prints AI Hub's documented `RepositoriesShowReport` JSON.
+#[cfg(unix)]
+#[rstest]
+#[tokio::test]
+async fn test_owner_repo_is_the_last_legacy_id_under_a_registry_alias() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    use mcb_domain::registry::repository_registry::{
+        RepositoryRegistryProviderConfig, resolve_repository_registry_provider,
+    };
+
+    let provider = resolve_vcs_provider(&VcsProviderConfig::new(
+        mcb_utils::constants::DEFAULT_VCS_PROVIDER,
+    ))?;
+    let checkout = tempfile::tempdir()?;
+    for args in [
+        vec!["init", "--quiet"],
+        vec![
+            "-c",
+            "user.name=mcb",
+            "-c",
+            "user.email=mcb@example.invalid",
+            "commit",
+            "--allow-empty",
+            "--quiet",
+            "-m",
+            "init",
+        ],
+        vec![
+            "remote",
+            "add",
+            "origin",
+            "git@gitlab.com:group/sub/repo.git",
+        ],
+    ] {
+        let status = Command::new("git")
+            .args(&args)
+            .current_dir(checkout.path())
+            .status()?;
+        assert!(status.success(), "git {args:?}");
+    }
+    let home = tempfile::tempdir()?;
+    let bin = home.path().join(".local/bin");
+    std::fs::create_dir_all(&bin)?;
+    let ai_hub = bin.join("ai-hub");
+    std::fs::write(
+        &ai_hub,
+        "#!/bin/sh\nprintf '%s' '{\"registry_file\":\"repositories.yaml\",\"projects\":{\"repo-alias\":{\"canonical_remote\":\"https://gitlab.com/group/sub/repo.git\"}}}'\n",
+    )?;
+    std::fs::set_permissions(&ai_hub, std::fs::Permissions::from_mode(0o755))?;
+    let registry = resolve_repository_registry_provider(
+        &RepositoryRegistryProviderConfig::new(
+            mcb_utils::constants::DEFAULT_REPOSITORY_REGISTRY_PROVIDER,
+        )
+        .with_home(home.path().to_string_lossy()),
+    )?;
+
+    let defaults =
+        RuntimeDefaults::discover_from_path(&*provider, &*registry, Some(checkout.path()), None)
+            .await;
+
+    assert_eq!(defaults.project_id.as_deref(), Some("repo-alias"));
+    assert_eq!(
+        defaults.legacy_project_ids,
+        vec![
+            "sub/repo".to_owned(),
+            "sub".to_owned(),
+            "group/sub/repo".to_owned()
+        ]
+    );
+    Ok(())
 }
