@@ -62,21 +62,6 @@ Infra:
     layout:
       project_overrides:
         mcb-scripts:
-          # Track only the Beads team config; Dolt data, runtime state, JSONL
-          # exports and the Beads credential key stay local.
-          gitignore_additions:
-          - "!.beads/"
-          - ".beads/*"
-          - ".beads/.*"
-          - "!.beads/config.yaml"
-          - "!.beads/metadata.json"
-          - "!.beads/identity.toml"
-          - ".beads/proxieddb/"
-          - ".beads-credential-key"
-          - ".beads.gate.lock"
-          - ".dolt/"
-          - ".doltcfg/"
-          - ".dolt_dropped_databases/"
           keep_root_files:
           - CODEBUDDY.md
           - QODER.md
