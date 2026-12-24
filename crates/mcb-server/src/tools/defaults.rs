@@ -93,8 +93,11 @@ pub struct RuntimeDefaults {
     /// Organization identifier auto-detected from git remote.
     pub org_id: Option<String>,
     /// Project identifier: the AI Hub registry project id of the workspace
-    /// (ADR-060), else the repository name of its git remote.
+    /// (ADR-060), else `owner/repo` of its git remote.
     pub project_id: Option<String>,
+    /// Other ids the workspace's stored data may carry (the repository name
+    /// used before ADR-060 and the other key form); never `project_id`.
+    pub legacy_project_ids: Vec<String>,
 }
 
 impl RuntimeDefaults {
@@ -148,17 +151,37 @@ impl RuntimeDefaults {
         let (agent_program, client_session_id) = detect_ide();
 
         let origin = workspace_root.as_deref().and_then(git_origin_url);
-        let (org_id, remote_project_id) = origin
+        let identity = origin
             .as_deref()
-            .and_then(parse_org_and_project_from_remote_url)
-            .map_or((None, None), |(org, proj)| (Some(org), Some(proj)));
+            .and_then(parse_org_and_project_from_remote_url);
+        if workspace_root.is_some() && identity.is_none() {
+            mcb_domain::warn!(
+                "RuntimeDefaults",
+                "the workspace has no parseable Git origin; no project id is discovered (ADR-060)"
+            );
+        }
         let registered_project_id = match (workspace_root.as_deref(), origin.as_deref()) {
-            (Some(root), Some(origin)) => {
+            (Some(root), Some(origin)) if identity.is_some() => {
                 registered_project_id(registry, Path::new(root), origin).await
             }
             _ => None,
         };
+        // Why owner/repo: the fallback must be the same key form the registry
+        // writes, so data never splits between hosts with and without AI Hub.
+        let remote_project_id = identity
+            .as_ref()
+            .map(|(owner, repo)| format!("{owner}/{repo}"));
         let auto_project_id = registered_project_id.or(remote_project_id);
+        // Ids this workspace's data may carry from before ADR-060 or from the
+        // other key form; the composition root moves them to `project_id`.
+        let legacy_project_ids = identity
+            .as_ref()
+            .map(|(owner, repo)| vec![repo.clone(), format!("{owner}/{repo}")])
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|legacy| Some(legacy) != auto_project_id.as_ref())
+            .collect();
+        let org_id = identity.map(|(owner, _)| owner);
 
         Self {
             workspace_root,
@@ -176,6 +199,7 @@ impl RuntimeDefaults {
             execution_flow,
             org_id,
             project_id: auto_project_id,
+            legacy_project_ids,
         }
     }
 }
@@ -269,9 +293,9 @@ async fn registered_project_id(
     match lookup.await {
         Ok(project_id) => project_id,
         Err(error) => {
-            mcb_domain::error!(
+            mcb_domain::warn!(
                 "RuntimeDefaults",
-                "AI Hub repository registry failed; the project id comes from the git remote (ADR-060)",
+                "AI Hub repository registry failed or timed out; the project id comes from the git remote (ADR-060)",
                 &error
             );
             None
@@ -293,5 +317,8 @@ fn git_origin_url(workspace_root: &str) -> Option<String> {
         return None;
     }
 
+    // Why the filter: Git prints the remote name itself when `origin` has no
+    // URL, and that placeholder is not a remote.
     Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .filter(|origin| !origin.is_empty() && origin != "origin")
 }

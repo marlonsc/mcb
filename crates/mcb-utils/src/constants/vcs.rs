@@ -11,6 +11,10 @@ pub const AI_HUB_COMMAND: &str = "ai-hub";
 /// `host_runtime.user_bin.managed_roots`; the caller's `PATH` is never read.
 pub const AI_HUB_MANAGED_HOME_ROOTS: [&str; 2] = [".local/bin", ".local/share/mise/shims"];
 
+/// Deadline of one AI Hub registry call; past it the child is stopped and
+/// discovery falls back to the Git origin (ADR-060).
+pub const AI_HUB_COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Managed AI Hub root relative to the XDG data home (ADR-060).
 pub const AI_HUB_MANAGED_DATA_ROOT: &str = "ai-hub/host-tools/current/bin";
 

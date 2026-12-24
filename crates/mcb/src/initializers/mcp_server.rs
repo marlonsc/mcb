@@ -172,7 +172,7 @@ fn build_resolution_ctx(
 /// Centralizes config-provider deserialization, provider resolution, and the
 /// bootstrap wiring so `after_routes` reads as a short orchestration. Returns
 /// the bootstrap plus whether the stdio transport should be started.
-fn build_bootstrap(
+async fn build_bootstrap(
     ctx: &AppContext,
 ) -> Result<(mcb_server::state::McpServerBootstrap, bool), Box<loco_rs::Error>> {
     let app_config = resolve_app_config(ctx)?;
@@ -204,6 +204,7 @@ fn build_bootstrap(
             execution_flow,
         },
     )
+    .await
     .map_err(|e| Box::new(loco_rs::Error::string(&e.to_string())))?;
     Ok((bootstrap, start_stdio))
 }
@@ -239,7 +240,7 @@ impl Initializer for McpServerInitializer {
     async fn after_routes(&self, router: AxumRouter, ctx: &AppContext) -> Result<AxumRouter> {
         mcb_domain::infra::logging::set_log_fn(mcb_infrastructure::logging::tracing_log_fn);
 
-        let (bootstrap, start_stdio) = build_bootstrap(ctx).map_err(|e| *e)?;
+        let (bootstrap, start_stdio) = build_bootstrap(ctx).await.map_err(|e| *e)?;
 
         if start_stdio {
             let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);

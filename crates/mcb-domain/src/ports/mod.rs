@@ -74,10 +74,10 @@ pub use repositories::{
     IssueEntityRepository, IssueLabelAssignmentManager, IssueLabelRegistry, IssueRegistry,
     MemoryRepository, OrgEntityRepository, OrgRegistry, PlanEntityRepository, PlanRegistry,
     PlanReviewRegistry, PlanVersionRegistry, ProjectCrudRepository, ProjectDecisionRepository,
-    ProjectDependencyRepository, ProjectIssueRepository, ProjectPhaseRepository, ProjectRepository,
-    TeamMemberManager, TeamRegistry, TimelineQuery, TransitionRepository, UserRegistry,
-    UserWithApiKey, VcsBranchRegistry, VcsEntityRepository, VcsRepositoryRegistry,
-    VcsWorktreeRegistry, WorkflowSessionRepository,
+    ProjectDependencyRepository, ProjectIssueRepository, ProjectKeyRepository,
+    ProjectPhaseRepository, ProjectRekeyReport, ProjectRepository, TeamMemberManager, TeamRegistry,
+    TimelineQuery, TransitionRepository, UserRegistry, UserWithApiKey, VcsBranchRegistry,
+    VcsEntityRepository, VcsRepositoryRegistry, VcsWorktreeRegistry, WorkflowSessionRepository,
 };
 
 // --- Services ---

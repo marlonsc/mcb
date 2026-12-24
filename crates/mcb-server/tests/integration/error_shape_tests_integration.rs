@@ -117,6 +117,7 @@ async fn create_test_mcb_state() -> Option<(McbState, tempfile::TempDir)> {
             execution_flow: ExecutionFlow::ServerHybrid,
         },
     )
+    .await
     .ok()?;
     let state = bootstrap.into_mcb_state();
     Some((state, temp_dir))

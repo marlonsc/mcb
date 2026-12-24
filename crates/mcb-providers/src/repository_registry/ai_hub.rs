@@ -17,7 +17,8 @@ use mcb_domain::ports::{
     RegisteredRepository, RepositoryRegistryProvider, RepositoryRegistrySnapshot,
 };
 use mcb_utils::constants::vcs::{
-    AI_HUB_COMMAND, AI_HUB_MANAGED_DATA_ROOT, AI_HUB_MANAGED_HOME_ROOTS, XDG_DATA_HOME_DEFAULT,
+    AI_HUB_COMMAND, AI_HUB_COMMAND_TIMEOUT, AI_HUB_MANAGED_DATA_ROOT, AI_HUB_MANAGED_HOME_ROOTS,
+    XDG_DATA_HOME_DEFAULT,
 };
 
 /// Entry fields of the AI Hub `RepositoryEntry` schema mcb reads; the other
@@ -68,10 +69,21 @@ impl AiHubRepositoryRegistry {
                 "{AI_HUB_COMMAND} executable under the AI Hub managed roots"
             ))
         })?;
-        let output = Command::new(executable)
+        // Why kill_on_drop: when the deadline elapses the output future is
+        // dropped, and the child must not outlive it.
+        let running = Command::new(executable)
             .args(args)
-            .output()
+            .kill_on_drop(true)
+            .output();
+        let output = tokio::time::timeout(AI_HUB_COMMAND_TIMEOUT, running)
             .await
+            .map_err(|_| {
+                Error::infrastructure(format!(
+                    "{} did not answer within {}s and was stopped",
+                    executable.display(),
+                    AI_HUB_COMMAND_TIMEOUT.as_secs(),
+                ))
+            })?
             .map_err(|error| {
                 Error::infrastructure_with_source(
                     format!("{} could not be started", executable.display()),

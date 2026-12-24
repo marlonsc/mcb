@@ -10,6 +10,7 @@
   - [D3: The AI Hub executable comes from its managed roots](#d3-the-ai-hub-executable-comes-from-its-managed-roots)
   - [D4: Boot discovery reads, then registers](#d4-boot-discovery-reads-then-registers)
   - [D5: Without AI Hub, discovery continues with a warning](#d5-without-ai-hub-discovery-continues-with-a-warning)
+  - [D6: Data under legacy project ids moves to the resolved id](#d6-data-under-legacy-project-ids-moves-to-the-resolved-id)
 - [Consequences](#consequences)
 - [References](#references)
 
@@ -55,14 +56,22 @@ other fields. A new AI Hub field therefore never breaks mcb.
 - Domain port: `mcb_domain::ports::RepositoryRegistryProvider` (`is_available`, `show`,
   `register`), with the value types `RepositoryRegistrySnapshot` and
   `RegisteredRepository`.
-- `RepositoryRegistrySnapshot::project_for_remote` selects the entry one of whose origins
-  names the same `owner/repo`, without case. SSH, HTTPS and SSH-config host aliases reach
-  the same repository, so the host part does not identify it. The shared parser is
+- `RepositoryRegistrySnapshot::project_for_remote` selects the entry whose canonical or
+  mirror origin names the same repository path, without case. SSH, HTTPS and SSH-config
+  host aliases reach the same repository, so the host part does not identify it.
+- One parser owns remote identity:
   `mcb_utils::utils::vcs_context::parse_org_and_project_from_remote_url`.
+  - It accepts SCP-style remotes, SSH-config aliases, and `ssh://`, `git://`, `http://`
+    and `https://` URLs with an optional user and port.
+  - It removes `.git` in any case and keeps the full namespace path, so GitLab subgroups
+    give `("group", "sub/repo")`.
 - Adapter: `mcb_providers::repository_registry::AiHubRepositoryRegistry`, registered in
   the linkme registry as `ai-hub` (`DEFAULT_REPOSITORY_REGISTRY_PROVIDER`).
-- The composition root resolves the provider and injects it into
-  `RuntimeDefaults::discover`.
+  - Each call has a 30-second deadline (`AI_HUB_COMMAND_TIMEOUT`).
+  - A child process that misses the deadline is stopped (`kill_on_drop`).
+- The async composition root (`build_mcp_server_bootstrap`) resolves the provider and
+  awaits `RuntimeDefaults::discover` on the Tokio runtime that owns the child process.
+  `McpServer::new` receives the discovered defaults; it no longer blocks on discovery.
 
 ### D3: The AI Hub executable comes from its managed roots
 
@@ -78,33 +87,73 @@ The caller's `PATH` is never read. The relative roots live in
 
 ### D4: Boot discovery reads, then registers
 
-When the workspace has a Git `origin`, `RuntimeDefaults::discover_from_path` takes these
-steps:
+The workspace's origin is the URL `git remote get-url origin` prints. An empty answer, or
+Git's `origin` placeholder for a remote without a URL, is not an origin.
 
-1. Read the registry with `show`.
-2. If an entry names the workspace's origin, use that entry's project id as `project_id`.
-3. Otherwise, call `register` on the workspace root and use the project id of the entry
-   AI Hub returns.
+When the origin parses, `RuntimeDefaults::discover_from_path` takes these steps:
+
+1. **Resolve:** read the registry with `show`. If an entry names the origin, its project
+   id becomes `project_id`.
+2. **Register:** only when no entry names the origin, call `register` on the workspace
+   root and use the project id of the entry AI Hub returns.
 
 A workspace without an origin is never sent for registration, because AI Hub refuses it
 with a typed error. `org_id` still comes from the origin's owner.
 
 ### D5: Without AI Hub, discovery continues with a warning
 
-- If no managed root holds the executable, mcb logs a WARNING and keeps the previous
-  discovery, where `project_id` is the repository name of the origin.
-- If AI Hub runs but fails, for example with a typed refusal for disagreeing metadata,
-  mcb logs the exact error at error level and keeps the same discovery.
+- If no managed root holds the executable, mcb logs a WARNING.
+- If AI Hub fails or misses the deadline, mcb logs a WARNING with the exact error.
+- In both cases `project_id` is `owner/repo` of the origin. This is the same key form the
+  registry writes, so data does not split between hosts with and without AI Hub.
+- Without a parseable origin, mcb logs a WARNING and discovers no project id.
 - The server always boots.
+
+### D6: Data under legacy project ids moves to the resolved id
+
+Operator decision of 2026-12-24: "Migrar os dados".
+
+`RuntimeDefaults::legacy_project_ids` lists the other ids the workspace's data may carry:
+
+- the repository name used before this ADR;
+- the `owner/repo` form, when the registry key is different.
+
+Before the server is built, the composition root calls
+`ProjectKeyRepository::rekey_project(legacy_ids, project_id)`. It is implemented by
+`SeaOrmProjectKeyRepository`, the storage owner, which uses SeaORM `update_many` and
+no raw SQL:
+
+- **Atomic:** one transaction moves the `project_id` of every table keyed by the
+  execution-context project id: `agent_sessions`, `branches`, `error_patterns`,
+  `issue_labels`, `observations`, `plans`, `project_decisions`, `project_issues`,
+  `project_phases`, `repositories`, `session_summaries`, `tool_calls` and `worktrees`.
+- **Index tables untouched:** `collections` and `file_hashes` are keyed by the index
+  namespace, not by this id.
+- **Merge without loss:** no unique constraint of those tables includes `project_id`.
+  When the canonical id already holds rows, the move is a merge that loses nothing, and
+  the report says `merged`.
+- **The auto-created `projects` row:** it moves only when no canonical row exists.
+  Otherwise the legacy row stays and is reported. Nothing that was not moved is deleted.
+- **Idempotent:** a rerun moves nothing.
+- **Logging:** a move logs one INFO line with the total, the count per table and the kept
+  legacy rows.
+- **Failures:** a storage error fails the bootstrap with the typed database error, and
+  the transaction leaves the data unchanged.
 
 ## Consequences
 
-- On a host with AI Hub, mcb's `project_id` is the registry's project id. Every
-  workspace mcb opens is registered through AI Hub.
+- For a workspace with a Git origin, on a host with AI Hub, mcb resolves `project_id`
+  through the registry. Only entries missing from the registry are registered through
+  AI Hub.
+- Data stored before this ADR, or under the other key form, is moved to the resolved id
+  at boot.
 - mcb depends on AI Hub only at runtime and only through its CLI. There is no library or
   file coupling.
-- On each boot, mcb spawns one AI Hub process to read the registry, and a second one only
-  when the workspace is new to the registry.
+- For a workspace with a Git origin and an available AI Hub executable, mcb spawns one
+  AI Hub process to read the registry. It spawns a second one only when the workspace is
+  new to the registry.
+- When mcb runs inside a checkout on a host with AI Hub installed, its own test bootstraps
+  register that checkout through AI Hub, as any boot does.
 
 ## References
 

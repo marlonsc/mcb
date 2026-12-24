@@ -124,6 +124,7 @@ pub async fn create_real_domain_services() -> Option<(McbState, tempfile::TempDi
             execution_flow: ExecutionFlow::ServerHybrid,
         },
     )
+    .await
     .ok()?;
 
     let state = bootstrap.into_mcb_state();

@@ -10,7 +10,7 @@ use crate::database::seaorm::auth_repository::SeaOrmAuthRepositoryAdapter;
 use crate::database::seaorm::dashboard::SeaOrmDashboardAdapter;
 use crate::database::seaorm::repos::{
     SeaOrmAgentRepository, SeaOrmEntityRepository, SeaOrmIndexRepository,
-    SeaOrmObservationRepository, SeaOrmProjectRepository,
+    SeaOrmObservationRepository, SeaOrmProjectKeyRepository, SeaOrmProjectRepository,
 };
 
 /// Creates the complete SeaORM-backed repository bundle for the database registry.
@@ -46,6 +46,7 @@ fn create_seaorm_repositories(
         issue_entity: Arc::clone(&entity_repo) as _,
         org_entity: Arc::clone(&entity_repo) as _,
         file_hash: Arc::new(index_repo),
+        project_keys: Arc::new(SeaOrmProjectKeyRepository::new((*db).clone())),
     })
 }
 

@@ -215,6 +215,7 @@ fn workspace_root_override_sets_repo_path() {
         client_session_id: None,
         org_id: None,
         project_id: None,
+        legacy_project_ids: Vec::new(),
     };
     let overrides = HashMap::from([("workspace_root".to_owned(), "/ws".to_owned())]);
 

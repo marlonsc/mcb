@@ -291,7 +291,8 @@ pub async fn create_test_mcp_server() -> Result<(McpServer, TempDir), Box<dyn st
             hybrid_search,
             execution_flow: ExecutionFlow::ServerHybrid,
         },
-    )?;
+    )
+    .await?;
     let server = Arc::unwrap_or_clone(bootstrap.mcp_server);
 
     Ok((server, temp_dir))

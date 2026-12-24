@@ -57,10 +57,11 @@ impl RepositoryRegistrySnapshot {
     }
 }
 
-/// Case-insensitive `owner/repo` of a Git remote.
-fn identity(remote: &str) -> Option<(String, String)> {
+/// `owner/repo` of a Git remote from the shared parser, lowercased because
+/// forges compare repository paths without case.
+fn identity(remote: &str) -> Option<String> {
     parse_org_and_project_from_remote_url(remote)
-        .map(|(owner, repo)| (owner.to_ascii_lowercase(), repo.to_ascii_lowercase()))
+        .map(|(owner, repo)| format!("{owner}/{repo}").to_ascii_lowercase())
 }
 
 /// Read and register repositories through the registry owner.

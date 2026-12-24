@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use mcb_domain::ports::{
-    EmbeddingProvider, HybridSearchProvider, IndexingOperationsInterface,
+    EmbeddingProvider, HybridSearchProvider, IndexingOperationsInterface, ProjectKeyRepository,
     ValidationOperationsInterface, VectorStoreProvider,
 };
 use mcb_domain::registry::admin_operations::{
@@ -39,7 +39,7 @@ use crate::handlers::{
 use crate::hooks::HookProcessor;
 use crate::mcp_server::{McpEntityRepositories, McpServer, McpServices};
 use crate::state::McpServerBootstrap;
-use crate::tools::{ExecutionFlow, ToolHandlers};
+use crate::tools::{ExecutionFlow, RuntimeDefaults, ToolHandlers};
 use mcb_utils::constants::{
     DEFAULT_DATABASE_PROVIDER, DEFAULT_LANGUAGE_PROVIDER, DEFAULT_NAMESPACE,
     DEFAULT_REPOSITORY_REGISTRY_PROVIDER, DEFAULT_VCS_PROVIDER,
@@ -72,8 +72,8 @@ pub struct McpBootstrapProviders {
 /// # Errors
 ///
 /// Returns a domain error if any service or repository resolution fails.
-pub fn build_mcp_server_bootstrap(
-    registry_ctx: &dyn std::any::Any,
+pub async fn build_mcp_server_bootstrap(
+    registry_ctx: &(dyn std::any::Any + Send + Sync),
     db_connection: Arc<dyn std::any::Any + Send + Sync>,
     providers: McpBootstrapProviders,
 ) -> mcb_domain::Result<McpServerBootstrap> {
@@ -90,18 +90,20 @@ pub fn build_mcp_server_bootstrap(
     // 3. Build MCP services struct from registry-resolved services
     let mcp_services = build_mcp_services(registry_ctx, &repos, providers.hybrid_search)?;
 
-    let vcs_for_defaults = Arc::clone(&mcp_services.vcs);
+    // 4. Discover the workspace defaults and move data under legacy project ids
     let repository_registry = resolve_repository_registry_provider(
         &RepositoryRegistryProviderConfig::new(DEFAULT_REPOSITORY_REGISTRY_PROVIDER),
     )?;
-    let handlers = build_tool_handlers(&mcp_services);
-    let mcp_server = Arc::new(McpServer::new(
-        mcp_services,
-        handlers,
-        &vcs_for_defaults,
-        &repository_registry,
+    let runtime_defaults = RuntimeDefaults::discover(
+        mcp_services.vcs.as_ref(),
+        repository_registry.as_ref(),
         Some(providers.execution_flow),
-    ));
+    )
+    .await;
+    migrate_legacy_project_ids(repos.project_keys.as_ref(), &runtime_defaults).await?;
+
+    let handlers = build_tool_handlers(&mcp_services);
+    let mcp_server = Arc::new(McpServer::new(mcp_services, handlers, runtime_defaults));
 
     // 5. Build bootstrap with shared ports from context
     Ok(McpServerBootstrap {
@@ -113,6 +115,43 @@ pub fn build_mcp_server_bootstrap(
         indexing_ops,
         validation_ops,
     })
+}
+
+/// Move the data stored under the workspace's legacy project ids to its
+/// resolved project id (ADR-060), logging one INFO line with the counts.
+///
+/// # Errors
+///
+/// Returns the storage error; the transaction leaves the data unchanged.
+async fn migrate_legacy_project_ids(
+    project_keys: &dyn ProjectKeyRepository,
+    defaults: &RuntimeDefaults,
+) -> mcb_domain::Result<()> {
+    let Some(project_id) = defaults.project_id.as_deref() else {
+        return Ok(());
+    };
+    if defaults.legacy_project_ids.is_empty() {
+        return Ok(());
+    }
+    let report = project_keys
+        .rekey_project(&defaults.legacy_project_ids, project_id)
+        .await?;
+    if report.total() > 0 || !report.kept_legacy_projects.is_empty() {
+        let detail = format!(
+            "{} rows moved from {:?} to '{project_id}' (merged: {}, per table: {:?}, legacy project rows kept: {:?})",
+            report.total(),
+            defaults.legacy_project_ids,
+            report.merged,
+            report.moved,
+            report.kept_legacy_projects,
+        );
+        mcb_domain::info!(
+            "ProjectKeyMigration",
+            "project-scoped data moved to the registry project id (ADR-060)",
+            &detail
+        );
+    }
+    Ok(())
 }
 
 /// Resolve the shared indexing/validation operation trackers used by admin endpoints.

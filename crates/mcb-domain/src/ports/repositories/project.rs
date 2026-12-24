@@ -90,6 +90,40 @@ pub trait ProjectDecisionRepository: Send + Sync {
     async fn delete_decision(&self, id: &str) -> Result<()>;
 }
 
+/// Rows moved by one project-key migration (ADR-060).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectRekeyReport {
+    /// Rows moved to the canonical id, per table; tables with none are absent.
+    pub moved: std::collections::BTreeMap<String, u64>,
+    /// Whether the canonical id already held rows before the move (a merge).
+    pub merged: bool,
+    /// Legacy `projects` rows left in place because the canonical row exists.
+    pub kept_legacy_projects: Vec<String>,
+}
+
+impl ProjectRekeyReport {
+    /// Total rows moved.
+    #[must_use]
+    pub fn total(&self) -> u64 {
+        self.moved.values().sum()
+    }
+}
+
+/// Moves project-scoped data from legacy project ids to the canonical one.
+///
+/// No unique constraint of the project-scoped tables includes `project_id`,
+/// so a merge into a canonical id that already holds rows loses nothing.
+#[async_trait]
+pub trait ProjectKeyRepository: Send + Sync {
+    /// Move every row keyed by one of `legacy_ids` to `canonical_id` in one
+    /// transaction. Rerunning it moves nothing.
+    async fn rekey_project(
+        &self,
+        legacy_ids: &[String],
+        canonical_id: &str,
+    ) -> Result<ProjectRekeyReport>;
+}
+
 // ── Consolidated port (super-trait) ────────────────────────────────────────
 
 /// Port for project persistence with row-level tenant isolation.

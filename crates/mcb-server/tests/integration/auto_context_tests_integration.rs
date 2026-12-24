@@ -346,7 +346,7 @@ async fn test_project_id_from_git_remote_without_ai_hub() {
     let expected = mcb_utils::utils::vcs_context::parse_org_and_project_from_remote_url(
         String::from_utf8_lossy(&origin.stdout).trim(),
     )
-    .map(|(_, project)| project);
+    .expect("the mcb checkout has a parseable origin");
 
     let defaults = RuntimeDefaults::discover_from_path(
         &*provider,
@@ -356,9 +356,10 @@ async fn test_project_id_from_git_remote_without_ai_hub() {
     )
     .await;
 
-    assert!(
-        expected.is_some(),
-        "the mcb checkout has a parseable origin"
-    );
-    assert_eq!(defaults.project_id, expected);
+    // The fallback key has the registry's `owner/repo` form, and both the
+    // pre-ADR-060 repository name and that form are offered for migration
+    // only when they differ from it.
+    let (owner, repo) = expected;
+    assert_eq!(defaults.project_id, Some(format!("{owner}/{repo}")));
+    assert_eq!(defaults.legacy_project_ids, vec![repo]);
 }

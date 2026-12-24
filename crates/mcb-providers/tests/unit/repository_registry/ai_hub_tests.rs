@@ -67,6 +67,8 @@ fn ai_hub_provider_is_registered() {
 #[case("git@github.com:Owner/Repo.git")]
 #[case("https://github.com/owner/repo")]
 #[case("github-alias:owner/repo.git")]
+#[case("ssh://git@github.com/owner/repo.GIT")]
+#[case("https://gitlab.com/mirror/repo")]
 fn snapshot_matches_the_same_repository_through_any_remote(#[case] remote: &str) {
     let snapshot = RepositoryRegistrySnapshot {
         projects: [(

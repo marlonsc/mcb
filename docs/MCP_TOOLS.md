@@ -244,7 +244,7 @@ message — there are no silent fallbacks and no `UNKNOWN` placeholders.
 | `session_id`    | string  | **yes**               | IDE session ID (`CURSOR_TRACE_ID`, `CLAUDE_SESSION_ID`, …) or traceable ID `<agent>-<host>-<pid>-<timestamp>`                                                                  | — (always traceable)                                                                                                  |
 | `repo_path`     | string  | **yes**               | Plugin-based workspace discovery: Git → Mercury → CVS → SVN → … → **Filesystem (CWD canonical)**                                                                               | — (CWD is the ultimate happy path)                                                                                    |
 | `repo_id`       | string  | if `repo_path` absent | Git remote `origin` URL hash; absent for plain filesystem workspaces                                                                                                           | —                                                                                                                     |
-| `project_id`    | string  | no                    | AI Hub registry project id of the `origin` (ADR-060) → repository name of `origin`; absent for plain filesystem workspaces                                                     | —                                                                                                                     |
+| `project_id`    | string  | no                    | AI Hub registry project id of the `origin` (ADR-060) → `owner/repo` of `origin`; absent for plain filesystem workspaces                                                        | —                                                                                                                     |
 | `worktree_id`   | string  | no                    | `git rev-parse --git-dir` → `git worktree list` → `.git` dir → `"main"` → **CWD path**                                                                                         | — (always resolved)                                                                                                   |
 | `operator_id`   | string  | **yes**               | `$USER` env var                                                                                                                                                                | —                                                                                                                     |
 | `machine_id`    | string  | **yes**               | Hostname (`hostname::get()` or `$HOSTNAME`)                                                                                                                                    | —                                                                                                                     |
@@ -268,8 +268,10 @@ The project id of a workspace with a Git `origin` comes from the host repository
 owned by AI Hub, read through `ai-hub repositories show --as-json`. A workspace the
 registry does not hold yet is registered through
 `ai-hub repositories detect --apply --path <root> --as-json`. When AI Hub is not
-installed under its managed roots, the server logs a WARNING and keeps the repository
-name of `origin`. See
+installed under its managed roots, fails, or misses its 30-second deadline, the server
+logs a WARNING and uses `owner/repo` of `origin`, the same key form the registry uses.
+At boot, data stored under the workspace's older ids (its repository name, or the other
+key form) moves to the resolved id in one transaction. See
 [ADR 060](adr/060-ai-hub-repository-registry-consumer.md).
 
 ### Explicit override
