@@ -15,7 +15,6 @@ use mcb_domain::entities::agent::{AgentSession, AgentSessionStatus, AgentType};
 use mcb_domain::entities::project::Project;
 use mcb_domain::ports::AgentSessionServiceInterface;
 use mcb_domain::ports::HybridSearchProvider;
-use mcb_domain::ports::VcsProvider;
 use mcb_domain::ports::{
     ContextServiceInterface, IndexingServiceInterface, MemoryServiceInterface,
     ProjectDetectorService, SearchServiceInterface, ValidationServiceInterface,
@@ -24,6 +23,7 @@ use mcb_domain::ports::{
     IssueEntityRepository, OrgEntityRepository, PlanEntityRepository, ProjectRepository,
     VcsEntityRepository,
 };
+use mcb_domain::ports::{RepositoryRegistryProvider, VcsProvider};
 use rmcp::ErrorData as McpError;
 use rmcp::ServerHandler;
 use rmcp::model::{
@@ -116,10 +116,14 @@ impl McpServer {
         services: McpServices,
         handlers: ToolHandlers,
         vcs: &Arc<dyn VcsProvider>,
+        repository_registry: &Arc<dyn RepositoryRegistryProvider>,
         execution_flow: Option<ExecutionFlow>,
     ) -> Self {
-        let runtime_defaults =
-            futures::executor::block_on(RuntimeDefaults::discover(vcs.as_ref(), execution_flow));
+        let runtime_defaults = futures::executor::block_on(RuntimeDefaults::discover(
+            vcs.as_ref(),
+            repository_registry.as_ref(),
+            execution_flow,
+        ));
 
         Self {
             services,

@@ -6,6 +6,7 @@ use mcb_domain::registry::hybrid_search::{
     HybridSearchProviderConfig, resolve_hybrid_search_provider,
 };
 use mcb_domain::registry::vcs::{VcsProviderConfig, resolve_vcs_provider};
+use mcb_providers::repository_registry::AiHubRepositoryRegistry;
 use mcb_server::args::{SearchArgs, SearchResource};
 use mcb_server::handlers::SearchHandler;
 use mcb_server::tools::RuntimeDefaults;
@@ -25,6 +26,11 @@ fn resolve_default_vcs() -> Option<Arc<dyn mcb_domain::ports::VcsProvider>> {
         mcb_utils::constants::DEFAULT_VCS_PROVIDER,
     ))
     .ok()
+}
+
+/// AI Hub registry adapter on a host where AI Hub is not installed (ADR-060).
+fn absent_registry() -> AiHubRepositoryRegistry {
+    AiHubRepositoryRegistry::under_managed_roots(&[])
 }
 
 /// Resolve hybrid search via domain registry
@@ -122,9 +128,13 @@ async fn test_ide_probe_runtime_defaults() {
         );
         return;
     };
-    let defaults =
-        RuntimeDefaults::discover_from_path(&*provider, Some(Path::new(mcb_repo_root())), None)
-            .await;
+    let defaults = RuntimeDefaults::discover_from_path(
+        &*provider,
+        &absent_registry(),
+        Some(Path::new(mcb_repo_root())),
+        None,
+    )
+    .await;
 
     let agent_program = defaults.agent_program.unwrap_or_default();
     println!("AGENT_PROGRAM={agent_program}");
@@ -289,9 +299,13 @@ async fn test_context_fields_populated_in_defaults() {
     let Some(provider) = resolve_default_vcs() else {
         return;
     };
-    let defaults =
-        RuntimeDefaults::discover_from_path(&*provider, Some(Path::new(mcb_repo_root())), None)
-            .await;
+    let defaults = RuntimeDefaults::discover_from_path(
+        &*provider,
+        &absent_registry(),
+        Some(Path::new(mcb_repo_root())),
+        None,
+    )
+    .await;
 
     assert!(defaults.session_id.is_some());
     assert!(defaults.repo_id.is_some());
@@ -305,9 +319,46 @@ async fn test_org_id_from_git_remote() {
     let Some(provider) = resolve_default_vcs() else {
         return;
     };
-    let defaults =
-        RuntimeDefaults::discover_from_path(&*provider, Some(Path::new(mcb_repo_root())), None)
-            .await;
+    let defaults = RuntimeDefaults::discover_from_path(
+        &*provider,
+        &absent_registry(),
+        Some(Path::new(mcb_repo_root())),
+        None,
+    )
+    .await;
 
     assert!(defaults.org_id.is_some());
+}
+
+/// Without AI Hub on the host the project id still comes from the git remote
+/// (ADR-060: the registry is consulted only through AI Hub, never its file).
+#[rstest]
+#[tokio::test]
+async fn test_project_id_from_git_remote_without_ai_hub() {
+    let Some(provider) = resolve_default_vcs() else {
+        return;
+    };
+    let origin = Command::new("git")
+        .args(["remote", "get-url", "origin"])
+        .current_dir(mcb_repo_root())
+        .output()
+        .expect("git remote get-url origin");
+    let expected = mcb_utils::utils::vcs_context::parse_org_and_project_from_remote_url(
+        String::from_utf8_lossy(&origin.stdout).trim(),
+    )
+    .map(|(_, project)| project);
+
+    let defaults = RuntimeDefaults::discover_from_path(
+        &*provider,
+        &absent_registry(),
+        Some(Path::new(mcb_repo_root())),
+        None,
+    )
+    .await;
+
+    assert!(
+        expected.is_some(),
+        "the mcb checkout has a parseable origin"
+    );
+    assert_eq!(defaults.project_id, expected);
 }

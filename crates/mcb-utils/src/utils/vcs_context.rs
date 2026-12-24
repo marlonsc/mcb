@@ -58,3 +58,52 @@ pub fn capture_vcs_context() -> VcsContext {
 
     VcsContext::new(branch, commit, repo_id)
 }
+
+// ---------------------------------------------------------------------------
+// Remote identity
+// ---------------------------------------------------------------------------
+
+/// Parse org and project name from a git remote URL.
+///
+/// Supports formats:
+/// - `git@github.com:owner/repo.git`
+/// - SSH-alias remotes like `github-neptor:owner/repo.git`
+/// - `https://github.com/owner/repo.git`
+/// - `https://github.com/owner/repo`
+#[must_use]
+pub fn parse_org_and_project_from_remote_url(url: &str) -> Option<(String, String)> {
+    let url = url.trim();
+    parse_ssh_remote(url).or_else(|| parse_https_remote(url))
+}
+
+/// Parse `git@host:owner/repo.git` and generic SSH-alias `host:owner/repo.git` remotes.
+///
+/// Why: remotes declared as SSH config aliases (e.g. `github-neptor:owner/repo.git`)
+/// are the same SCP-style syntax as `git@host:...` and must resolve identically.
+fn parse_ssh_remote(url: &str) -> Option<(String, String)> {
+    let (host, path) = url.split_once(':')?;
+    if host.trim().is_empty() || url.starts_with(':') {
+        return None;
+    }
+    let (org, project) = path.trim_end_matches(".git").split_once('/')?;
+    if org.is_empty() || project.is_empty() {
+        return None;
+    }
+    Some((org.to_owned(), project.to_owned()))
+}
+
+/// Parse `https://host/owner/repo(.git)` style HTTP(S) remotes.
+fn parse_https_remote(url: &str) -> Option<(String, String)> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return None;
+    }
+    let segments: Vec<&str> = url.split("//").nth(1)?.split('/').skip(1).collect();
+    let [org, project, ..] = segments.as_slice() else {
+        return None;
+    };
+    let project = project.trim_end_matches(".git");
+    if org.is_empty() || project.is_empty() {
+        return None;
+    }
+    Some(((*org).to_owned(), project.to_owned()))
+}

@@ -108,6 +108,8 @@ pub use validation::{
 pub mod graphql;
 /// Hybrid search provider registry.
 pub mod hybrid_search;
+/// Repository registry provider registry (ADR-060).
+pub mod repository_registry;
 /// DI resolution context (opaque DB/config, domain ports).
 pub mod resolution_context;
 /// VCS provider registry.

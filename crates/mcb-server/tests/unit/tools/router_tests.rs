@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use mcb_domain::entities::vcs::{RefDiff, VcsBranch, VcsCommit, VcsRepository};
 use mcb_domain::error::{Error, Result};
 use mcb_domain::value_objects::RepositoryId;
+use mcb_providers::repository_registry::AiHubRepositoryRegistry;
 use mcb_server::tools::{
     ExecutionFlow, RuntimeDefaults, ToolExecutionContext, validate_execution_context,
 };
@@ -177,6 +178,7 @@ async fn boot_discovers_workspace_from_nested_path() {
 
     let defaults = RuntimeDefaults::discover_from_path(
         &vcs,
+        &AiHubRepositoryRegistry::under_managed_roots(&[]),
         Some(nested.as_path()),
         Some(ExecutionFlow::StdioOnly),
     )

@@ -22,6 +22,9 @@ use mcb_domain::registry::database::{DatabaseRepositories, resolve_database_repo
 use mcb_domain::registry::project_detection::{
     ProjectDetectionServiceConfig, resolve_project_detection_service,
 };
+use mcb_domain::registry::repository_registry::{
+    RepositoryRegistryProviderConfig, resolve_repository_registry_provider,
+};
 use mcb_domain::registry::services::{
     resolve_agent_session_service, resolve_context_service, resolve_indexing_service,
     resolve_memory_service, resolve_search_service, resolve_validation_service,
@@ -38,7 +41,8 @@ use crate::mcp_server::{McpEntityRepositories, McpServer, McpServices};
 use crate::state::McpServerBootstrap;
 use crate::tools::{ExecutionFlow, ToolHandlers};
 use mcb_utils::constants::{
-    DEFAULT_DATABASE_PROVIDER, DEFAULT_LANGUAGE_PROVIDER, DEFAULT_NAMESPACE, DEFAULT_VCS_PROVIDER,
+    DEFAULT_DATABASE_PROVIDER, DEFAULT_LANGUAGE_PROVIDER, DEFAULT_NAMESPACE,
+    DEFAULT_REPOSITORY_REGISTRY_PROVIDER, DEFAULT_VCS_PROVIDER,
 };
 
 /// Shared providers resolved before MCP server composition.
@@ -87,11 +91,15 @@ pub fn build_mcp_server_bootstrap(
     let mcp_services = build_mcp_services(registry_ctx, &repos, providers.hybrid_search)?;
 
     let vcs_for_defaults = Arc::clone(&mcp_services.vcs);
+    let repository_registry = resolve_repository_registry_provider(
+        &RepositoryRegistryProviderConfig::new(DEFAULT_REPOSITORY_REGISTRY_PROVIDER),
+    )?;
     let handlers = build_tool_handlers(&mcp_services);
     let mcp_server = Arc::new(McpServer::new(
         mcp_services,
         handlers,
         &vcs_for_defaults,
+        &repository_registry,
         Some(providers.execution_flow),
     ));
 

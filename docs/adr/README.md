@@ -144,6 +144,8 @@ master plan.
   — Generated pointers and rule ownership — **Accepted**
 - [ADR 058: Gas Town Workflow Adoption](058-gastown-workflow-adoption.md) — Beads + PR
   closure workflow (Gas City runtime) — **Accepted**
+- [ADR 060: AI Hub Repository Registry Consumer](060-ai-hub-repository-registry-consumer.md)
+  — Project id and workspace registration through the AI Hub CLI — **Proposed**
 
 ### Security Advisory Triage
 
@@ -228,9 +230,9 @@ implementation state is tracked in `bd`.
 
 ## ADR Count
 
-**Total ADRs**: 59 (ADR-001 through ADR-059)
+**Total ADRs**: 60 (ADR-001 through ADR-060)
 
-- **Active numbered files**: 54 ADRs in this directory
+- **Active numbered files**: 55 ADRs in this directory
 - **Archived copies**: 3 superseded ADR files in [`archive/`](archive/)
 - **Core Architecture**: ADR-001–006 (5 active)
 - **v0.2.0 Features**: ADR-008–010 (3 ADRs)
@@ -241,6 +243,7 @@ implementation state is tracked in `bd`.
 - **v0.3.0 Platform Rebuild**: ADR-049–053 (5 ADRs)
 - **v0.3.2+ Governance/SSOT**: ADR-054–057 (4 ADRs)
 - **Workflow / Gas Town**: ADR-058 (1 ADR)
+- **Host Integration**: ADR-060 (1 ADR)
 - **v0.4.0 Workflow**: ADR-034–038 (5 ADRs)
 - **v0.5.0 Context System**: ADR-041–047 (7 ADRs)
 - **Security Advisory Triage**: ADR-059 (1 ADR)

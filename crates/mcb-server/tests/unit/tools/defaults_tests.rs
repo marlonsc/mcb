@@ -39,7 +39,7 @@ fn remote_url_parsing_accepts_canonical_and_alias_forms(
     #[case] url: &str,
     #[case] expected: Option<(&str, &str)>,
 ) {
-    use mcb_server::tools::defaults::parse_org_and_project_from_remote_url;
+    use mcb_utils::utils::vcs_context::parse_org_and_project_from_remote_url;
     let parsed = parse_org_and_project_from_remote_url(url);
     assert_eq!(parsed, expected.map(|(o, p)| (o.to_owned(), p.to_owned())));
 }
