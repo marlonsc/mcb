@@ -186,7 +186,7 @@ mcb_domain::register_repository_registry_provider!(
         // completely from the process environment.
         Some(home) => AiHubRepositoryRegistry::under_managed_roots(&managed_roots(
             Some(Path::new(home)),
-            None
+            None,
         )),
         None => AiHubRepositoryRegistry::from_environment(),
     }))

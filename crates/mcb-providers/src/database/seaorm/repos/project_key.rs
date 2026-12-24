@@ -92,8 +92,10 @@ async fn rekey(
         .iter()
         .filter(|key| key.as_str() != canonical)
     {
-        let rows = rows_under(txn, key).await?;
-        if rows == 0 && !project_row_exists(txn, key).await? {
+        // Why the projects row counts: a key that holds only its
+        // auto-created `projects` row still holds data.
+        let rows = rows_under(txn, key).await? + u64::from(project_row_exists(txn, key).await?);
+        if rows == 0 {
             continue;
         }
         match ownership(txn, key, &request.checkout).await? {

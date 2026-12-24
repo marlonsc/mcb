@@ -382,3 +382,40 @@ async fn insert_schema_row(db: &DatabaseConnection, table: &str, project_id: &st
     .await?;
     Ok(())
 }
+
+/// A legacy id that holds only its `projects` row is reported with that row,
+/// never as holding nothing.
+#[rstest]
+#[tokio::test]
+async fn legacy_id_with_only_a_projects_row_reports_it() -> TestResult {
+    let stores = stores().await?;
+    stores
+        .db
+        .execute_raw(Statement::from_sql_and_values(
+            stores.db.get_database_backend(),
+            "INSERT INTO projects (id, org_id, name, path, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, 1, 1)",
+            [
+                LEGACY.into(),
+                DEFAULT_ORG_ID.into(),
+                format!("Project {LEGACY}").into(),
+                LEGACY.into(),
+            ],
+        ))
+        .await?;
+
+    let report = stores.keys.rekey_project(&request(&[LEGACY])).await?;
+
+    assert_eq!(report.total(), 0);
+    assert_eq!(report.unowned.len(), 1);
+    assert_eq!(report.unowned[0].key, LEGACY);
+    assert_eq!(report.unowned[0].rows, 1);
+    assert!(
+        stores
+            .projects
+            .get_by_id(DEFAULT_ORG_ID, LEGACY)
+            .await
+            .is_ok()
+    );
+    Ok(())
+}

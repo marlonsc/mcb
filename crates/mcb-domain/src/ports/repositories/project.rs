@@ -120,7 +120,7 @@ pub struct ProjectRekeyRequest {
 pub struct UnownedProjectKey {
     /// The legacy project id.
     pub key: String,
-    /// Rows stored under it.
+    /// Rows stored under it, its `projects` row included.
     pub rows: u64,
     /// Why ownership was not established.
     pub reason: String,

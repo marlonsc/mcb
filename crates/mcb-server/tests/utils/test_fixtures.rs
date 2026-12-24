@@ -228,18 +228,6 @@ pub async fn create_test_mcb_state() -> Option<(McbState, TempDir)> {
     super::domain_services::create_real_domain_services().await
 }
 
-// ---------------------------------------------------------------------------
-// create_test_mcp_server
-// ---------------------------------------------------------------------------
-
-/// Create an MCP server with default local providers and an isolated DB.
-///
-/// Builds state via pure registry DI: resolve providers through `mcb_domain::registry::*`,
-/// build [`ServiceResolutionContext`], then [`build_mcp_server_bootstrap`].
-/// Each call gets its own [`TempDir`] and database.
-///
-/// Returns `(server, temp_dir)` — keep `temp_dir` alive for the test.
-///
 /// AI Hub repository registry confined to an empty home (ADR-060).
 ///
 /// Resolved through the domain registry like production, but its managed
@@ -260,6 +248,18 @@ pub fn isolated_repository_registry()
     )
 }
 
+// ---------------------------------------------------------------------------
+// create_test_mcp_server
+// ---------------------------------------------------------------------------
+
+/// Create an MCP server with default local providers and an isolated DB.
+///
+/// Builds state via pure registry DI: resolve providers through `mcb_domain::registry::*`,
+/// build [`ServiceResolutionContext`], then [`build_mcp_server_bootstrap`].
+/// Each call gets its own [`TempDir`] and database.
+///
+/// Returns `(server, temp_dir)` — keep `temp_dir` alive for the test.
+///
 /// # Errors
 ///
 /// Returns an error if the resolution context or MCP bootstrap could not be built.
