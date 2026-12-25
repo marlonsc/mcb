@@ -10,12 +10,13 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from flext_cli import u
+from flext_cli import m as cli_m, u
 
-from mcb_scripts.core import get_logger, r
-from mcb_scripts.qlty.model import McbScriptsQltyCategory, McbScriptsSarifIssue
+from mcb_scripts import McbScriptsSettings, r
+from mcb_scripts.core import get_logger
+from mcb_scripts.qlty import McbScriptsQltyCategory
+from mcb_scripts.qlty.model import McbScriptsSarifIssue
 from mcb_scripts.qlty.parser import parse_sarif_file
-from mcb_scripts.settings import McbScriptsSettings
 
 if TYPE_CHECKING:
     from flext_core import p
@@ -53,9 +54,9 @@ def run_qlty_check(
     if executable is None:
         return r[list[McbScriptsSarifIssue]].fail("qlty executable not found on PATH")
 
-    result = u.Cli.run_raw(
+    result = u.Cli.run(
         [executable, "check", "--all", "--sarif"],
-        timeout=300,
+        cli_m.Cli.RunRequest(check=False, timeout=300),
     )
     if result.failure:
         return r[list[McbScriptsSarifIssue]].fail(
@@ -96,9 +97,9 @@ def run_qlty_smells(
     if executable is None:
         return r[list[McbScriptsSarifIssue]].fail("qlty executable not found on PATH")
 
-    result = u.Cli.run_raw(
+    result = u.Cli.run(
         [executable, "smells", "--all", "--sarif"],
-        timeout=300,
+        cli_m.Cli.RunRequest(check=False, timeout=300),
     )
     if result.failure:
         return r[list[McbScriptsSarifIssue]].fail(

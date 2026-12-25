@@ -9,9 +9,7 @@ from __future__ import annotations
 from flext_cli import cli, m
 from flext_core import p, r
 
-from mcb_scripts.docs.adr import create_adr
-from mcb_scripts.docs.metrics import generate_metrics
-from mcb_scripts.docs.utils import get_project_root
+from mcb_scripts.docs import create_adr, generate_metrics, get_project_root
 
 
 class McbScriptsAdrInput(m.Value):

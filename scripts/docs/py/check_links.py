@@ -13,9 +13,9 @@ from pathlib import Path
 from flext_cli import cli, m
 from flext_core import p
 
-from mcb_scripts.core import McbScriptsBaseSettings, get_logger, r
-from mcb_scripts.docs import utils
-from mcb_scripts.settings import McbScriptsSettings
+from mcb_scripts import McbScriptsBaseSettings, McbScriptsSettings, r
+from mcb_scripts.docs import extract_links, find_md_files, get_project_root
+from scripts import get_logger
 
 logger = get_logger(__name__)
 
@@ -65,7 +65,7 @@ def _check_files(
     checked_links = 0
     unreadable: list[str] = []
 
-    md_files = utils.find_md_files(str(docs_dir))
+    md_files = find_md_files(str(docs_dir))
 
     for filepath in md_files:
         rel_filepath = os.path.relpath(filepath, project_root)
@@ -78,7 +78,7 @@ def _check_files(
             unreadable.append(f"{rel_filepath}: {e}")
             continue
 
-        links = utils.extract_links(content)
+        links = extract_links(content)
         file_broken, file_links = _process_links(
             links,
             filepath,
@@ -101,7 +101,7 @@ def run(settings: CheckLinksSettings) -> p.Result[int]:
     """
     project_root = Path(settings.root).resolve()
     if settings.root == Path():
-        project_root = utils.get_project_root()
+        project_root = get_project_root()
 
     docs_dir = project_root / str(McbScriptsSettings().docs_dir)
 

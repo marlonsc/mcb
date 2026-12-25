@@ -17,19 +17,11 @@ if TYPE_CHECKING:
     from mcb_scripts._typings.settings import McbScriptsTypesSettings
 
 
-__all__: tuple[str, ...] = (
-    "McbScriptsTypesBase",
-    "McbScriptsTypesConfig",
-    "McbScriptsTypesSettings",
-)
+_LAZY_IMPORTS: dict[str, str | tuple[str, str]] = {
+    "McbScriptsTypesBase": ".base",
+    "McbScriptsTypesConfig": ".config",
+    "McbScriptsTypesSettings": ".settings",
+}
+__all__ = ("McbScriptsTypesBase", "McbScriptsTypesConfig", "McbScriptsTypesSettings")
 
-install_lazy_exports(
-    __name__,
-    globals(),
-    {
-        "McbScriptsTypesBase": ".base",
-        "McbScriptsTypesConfig": ".config",
-        "McbScriptsTypesSettings": ".settings",
-    },
-    public_exports=__all__,
-)
+install_lazy_exports(__name__, globals(), _LAZY_IMPORTS)

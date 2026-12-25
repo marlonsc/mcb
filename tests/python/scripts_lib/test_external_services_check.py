@@ -6,18 +6,17 @@ SPDX-License-Identifier: MIT
 
 from __future__ import annotations
 
+import importlib
 import socket
 from pathlib import Path
 from unittest import mock
 
-from mcb_scripts.external_services_check import (
-    is_reachable,
-    load_services,
-    main,
-    parse_url,
-)
+from tests import is_reachable, load_services, main, parse_url
 
 ROOT = Path(__file__).resolve().parents[3]
+# The lazy package keeps submodules off its namespace, so the patch target
+# resolves the defining module object instead of a dotted attribute path.
+_SERVICES = importlib.import_module("mcb_scripts.external_services_check")
 
 
 def test_parse_url_extracts_host_and_port() -> None:
@@ -66,7 +65,7 @@ def test_main_returns_one_when_no_services_configured(tmp_path: Path) -> None:
     """Test main returns one when no services configured."""
     config = tmp_path / "tests.toml"
     config.write_text("[test_services]\n", encoding="utf-8")
-    with mock.patch("mcb_scripts.external_services_check.CONFIG_PATH", config):
+    with mock.patch.object(_SERVICES, "CONFIG_PATH", config):
         assert main() == 1
 
 
@@ -77,5 +76,5 @@ def test_main_returns_one_when_service_unreachable(tmp_path: Path) -> None:
         '[test_services]\nmilvus = "http://localhost:1"\n',
         encoding="utf-8",
     )
-    with mock.patch("mcb_scripts.external_services_check.CONFIG_PATH", config):
+    with mock.patch.object(_SERVICES, "CONFIG_PATH", config):
         assert main() == 1

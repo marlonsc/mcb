@@ -10,12 +10,13 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from mcb_scripts.core import get_logger, r
+from mcb_scripts import r
+from mcb_scripts.core import get_logger
+from mcb_scripts.qlty import McbScriptsSeverity
 from mcb_scripts.qlty.model import (
     McbScriptsSarifIssue,
     McbScriptsSarifResult,
     McbScriptsSarifRun,
-    McbScriptsSeverity,
 )
 
 if TYPE_CHECKING:

@@ -10,7 +10,7 @@ from typing import Annotated
 
 from flext_core import FlextService, m
 
-from mcb_scripts.settings import McbScriptsBaseSettings
+from mcb_scripts import McbScriptsBaseSettings
 
 
 class McbScriptsService(FlextService):

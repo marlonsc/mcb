@@ -14,9 +14,9 @@ from pathlib import Path
 from flext_cli import cli, m
 from flext_core import p
 
-from mcb_scripts.core import McbScriptsBaseSettings, get_logger, r
-from mcb_scripts.docs import utils
-from mcb_scripts.settings import McbScriptsSettings
+from mcb_scripts import McbScriptsBaseSettings, McbScriptsSettings, r
+from mcb_scripts.docs import find_md_files, get_project_root
+from scripts import get_logger
 
 logger = get_logger(__name__)
 
@@ -38,7 +38,7 @@ def _check_files(
     # docs/adr is an immutable decision record: its source refs describe the
     # architecture as it was WHEN the ADR was written — history, not living
     # docs to validate against the current tree.
-    md_files = utils.find_md_files(str(docs_dir), exclude_dirs={"adr"})
+    md_files = find_md_files(str(docs_dir), exclude_dirs={"adr"})
 
     for filepath in md_files:
         rel_filepath = os.path.relpath(filepath, project_root)
@@ -74,7 +74,7 @@ def run(settings: CheckSourceRefsSettings) -> p.Result[int]:
     """
     project_root = Path(settings.root).resolve()
     if settings.root == Path():
-        project_root = utils.get_project_root()
+        project_root = get_project_root()
 
     docs_dir = project_root / str(McbScriptsSettings().docs_dir)
 

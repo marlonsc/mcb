@@ -10,8 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from mcb_scripts.docs.adr import create_adr
-from mcb_scripts.docs.utils import get_project_root
+from tests import create_adr, get_project_root
 
 
 def test_create_adr_renders_and_publishes_exclusively(tmp_path: Path) -> None:

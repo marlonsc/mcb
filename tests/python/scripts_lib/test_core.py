@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from pydantic import BaseModel
 
-from mcb_scripts.core import McbResult, McbService, configure_logging, get_logger, r, s
-from tests.python.scripts_lib.matchers import tm
+from mcb_scripts import McbResult, r
+from tests import McbService, configure_logging, get_logger, s
+from tests.python.scripts_lib import tm
 
 if TYPE_CHECKING:
     from flext_core import p
@@ -182,12 +183,18 @@ class TestResultAdvanced:
     @staticmethod
     def test_tap_error() -> None:
         """Test tap error."""
-        side_effect: list[str] = []
-        result = r[int].fail("boom").tap_error(side_effect.append)
+        side_effect: list[str | None] = []
+        result = (
+            r[int]
+            .fail("boom")
+            .tap_error(
+                lambda failure: side_effect.append(failure.error),
+            )
+        )
         tm.fail(result)
         assert side_effect == ["boom"]
 
-        r[int].ok(_OK).tap_error(side_effect.append)
+        r[int].ok(_OK).tap_error(lambda failure: side_effect.append(failure.error))
         assert side_effect == ["boom"]
 
     @staticmethod

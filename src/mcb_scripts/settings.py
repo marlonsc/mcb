@@ -12,7 +12,7 @@ from typing import ClassVar, override
 
 from flext_core import FlextSettings, m
 
-from mcb_scripts.constants import c
+from mcb_scripts import c
 
 
 class McbScriptsBaseSettings(FlextSettings):

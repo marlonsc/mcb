@@ -11,7 +11,7 @@ from types import MappingProxyType
 
 from flext_core import m, t
 
-from mcb_scripts.constants import McbScriptsQltyCategory, McbScriptsSeverity
+from mcb_scripts import McbScriptsQltyCategory, McbScriptsSeverity
 
 __all__ = ["McbScriptsQltyCategory", "McbScriptsSeverity"]
 

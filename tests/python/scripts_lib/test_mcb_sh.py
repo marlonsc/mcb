@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.python.scripts_lib.matchers import run_command
+from tests.python.scripts_lib import run_command
 
 ROOT = Path(__file__).resolve().parents[3]
 MCB_SH = ROOT / "scripts" / "lib" / "mcb.sh"

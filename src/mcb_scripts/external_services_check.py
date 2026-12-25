@@ -19,6 +19,8 @@ CONFIG_PATH = ROOT / "config" / "tests.toml"
 
 logger = get_logger(__name__)
 
+__all__ = ["is_reachable", "load_services", "main", "parse_url"]
+
 
 def parse_url(url: str) -> tuple[str, int] | None:
     """Extract host and port from a URL-ish string.

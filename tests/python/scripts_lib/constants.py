@@ -6,6 +6,6 @@ SPDX-License-Identifier: MIT
 
 from __future__ import annotations
 
-from mcb_scripts.constants import McbScriptsConstants, c
+from mcb_scripts import McbScriptsConstants, c
 
 __all__: list[str] = ["McbScriptsConstants", "c"]

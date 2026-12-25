@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
 
-from flext_cli import p as cli_p, u
+from flext_cli import m as cli_m, p as cli_p, u
 from flext_core import FlextResult, p
 from kubernetes_validate import (
     InvalidSchemaError,
@@ -26,10 +26,25 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.error import YAMLError
 
 from mcb_scripts.core import get_logger
-from mcb_scripts.qlty.model import McbScriptsSarifIssue, McbScriptsSeverity
+from mcb_scripts.qlty import McbScriptsSeverity
+from mcb_scripts.qlty.model import McbScriptsSarifIssue
 from mcb_scripts.qlty.report import McbScriptsAnalysisReport, analyze_issues
 
 logger = get_logger(__name__)
+
+__all__ = [
+    "McbScriptsGitOpsSummary",
+    "McbScriptsGitOpsTarget",
+    "McbScriptsImageReference",
+    "McbScriptsRenderOutcome",
+    "analyze",
+    "cached_render",
+    "discover_targets",
+    "policy_issues",
+    "render_cache_key",
+    "rendered_issues",
+    "summarize",
+]
 
 
 class _YamlParser(Protocol):
@@ -355,7 +370,7 @@ def _run_renderer(cmd: list[str]) -> p.Result[cli_p.Cli.CommandOutput]:
         Captured output and process outcome, or the launch failure.
 
     """
-    return u.Cli.run_raw(cmd, timeout=60)
+    return u.Cli.run(cmd, cli_m.Cli.RunRequest(check=False, timeout=60))
 
 
 def _render_target(target: McbScriptsGitOpsTarget) -> McbScriptsRenderOutcome:

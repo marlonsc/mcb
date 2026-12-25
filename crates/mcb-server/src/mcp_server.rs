@@ -28,7 +28,7 @@ use rmcp::ErrorData as McpError;
 use rmcp::ServerHandler;
 use rmcp::model::{
     CallToolResponse, Implementation, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
-    ServerCapabilities, ServerInfo,
+    ServerCapabilities, ServerConfig,
 };
 
 use crate::handlers::{
@@ -202,13 +202,13 @@ impl McpServer {
 
 impl ServerHandler for McpServer {
     /// Get server information and capabilities
-    fn get_info(&self) -> ServerInfo {
-        // rmcp 1.x marks ServerInfo/Implementation #[non_exhaustive]; build via
+    fn get_info(&self) -> ServerConfig {
+        // rmcp marks ServerConfig/Implementation #[non_exhaustive]; build via
         // Default then set fields (struct-literal construction is disallowed).
         let mut server_info = Implementation::default();
         server_info.name = mcb_utils::constants::protocol::SERVER_NAME.to_owned();
         server_info.version = env!("CARGO_PKG_VERSION").to_owned();
-        let mut info = ServerInfo::default();
+        let mut info = ServerConfig::default();
         info.protocol_version = ProtocolVersion::V_2025_03_26;
         info.capabilities = ServerCapabilities::builder().enable_tools().build();
         info.server_info = server_info;

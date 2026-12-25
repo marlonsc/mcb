@@ -10,6 +10,8 @@ import os
 import pathlib
 import re
 
+__all__ = ["extract_links", "find_md_files", "get_project_root"]
+
 
 def get_project_root() -> pathlib.Path:
     """Return the absolute path to the project root.
