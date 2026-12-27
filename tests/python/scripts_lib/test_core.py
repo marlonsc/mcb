@@ -182,13 +182,15 @@ class TestResultAdvanced:
     @staticmethod
     def test_tap_error() -> None:
         """Test tap error."""
-        side_effect: list[str] = []
+        side_effect: list[p.FailureLike] = []
         result = r[int].fail("boom").tap_error(side_effect.append)
         tm.fail(result)
-        assert side_effect == ["boom"]
+        assert len(side_effect) == 1
+        assert side_effect[0] is result
+        assert side_effect[0].error == "boom"
 
         r[int].ok(_OK).tap_error(side_effect.append)
-        assert side_effect == ["boom"]
+        assert len(side_effect) == 1
 
     @staticmethod
     def test_map_error() -> None:

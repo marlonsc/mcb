@@ -15,11 +15,7 @@ if TYPE_CHECKING:
     from tests._models.base import TestsMcbScriptsModelsBase
 
 
-__all__: tuple[str, ...] = ("TestsMcbScriptsModelsBase",)
+_LAZY_IMPORTS: dict[str, str | tuple[str, str]] = {"TestsMcbScriptsModelsBase": ".base"}
+__all__ = ("TestsMcbScriptsModelsBase",)
 
-install_lazy_exports(
-    __name__,
-    globals(),
-    {"TestsMcbScriptsModelsBase": ".base"},
-    public_exports=__all__,
-)
+install_lazy_exports(__name__, globals(), _LAZY_IMPORTS)

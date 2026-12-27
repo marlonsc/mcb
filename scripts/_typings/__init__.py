@@ -15,11 +15,9 @@ if TYPE_CHECKING:
     from scripts._typings.base import ScriptsMcbScriptsTypesBase
 
 
-__all__: tuple[str, ...] = ("ScriptsMcbScriptsTypesBase",)
+_LAZY_IMPORTS: dict[str, str | tuple[str, str]] = {
+    "ScriptsMcbScriptsTypesBase": ".base",
+}
+__all__ = ("ScriptsMcbScriptsTypesBase",)
 
-install_lazy_exports(
-    __name__,
-    globals(),
-    {"ScriptsMcbScriptsTypesBase": ".base"},
-    public_exports=__all__,
-)
+install_lazy_exports(__name__, globals(), _LAZY_IMPORTS)

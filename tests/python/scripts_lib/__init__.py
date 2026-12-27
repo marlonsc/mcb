@@ -22,7 +22,22 @@ if TYPE_CHECKING:
     from tests.python.scripts_lib.utilities import u
 
 
-__all__: tuple[str, ...] = (
+_LAZY_IMPORTS: dict[str, str | tuple[str, str]] = {
+    "McbScriptsConstants": ".constants",
+    "McbScriptsTestsServiceBase": ".base",
+    "TestMatchers": ".matchers",
+    "c": ".constants",
+    "e": ".results",
+    "m": ".models",
+    "p": ".protocols",
+    "r": ".results",
+    "run_command": ".matchers",
+    "s": ".base",
+    "t": ".typings",
+    "tm": ".matchers",
+    "u": ".utilities",
+}
+__all__ = (
     "McbScriptsConstants",
     "McbScriptsTestsServiceBase",
     "TestMatchers",
@@ -38,23 +53,4 @@ __all__: tuple[str, ...] = (
     "u",
 )
 
-install_lazy_exports(
-    __name__,
-    globals(),
-    {
-        "McbScriptsConstants": ".constants",
-        "McbScriptsTestsServiceBase": ".base",
-        "TestMatchers": ".matchers",
-        "c": ".constants",
-        "e": ".results",
-        "m": ".models",
-        "p": ".protocols",
-        "r": ".results",
-        "run_command": ".matchers",
-        "s": ".base",
-        "t": ".typings",
-        "tm": ".matchers",
-        "u": ".utilities",
-    },
-    public_exports=__all__,
-)
+install_lazy_exports(__name__, globals(), _LAZY_IMPORTS)

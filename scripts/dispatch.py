@@ -23,7 +23,7 @@ import re
 import sys
 from pathlib import Path
 
-from flext_cli import cli, u as flext_u
+from flext_cli import c, cli, m, u as flext_u
 from flext_core import t
 
 _NAME: t.RegexPattern = re.compile(r"^[a-z0-9_-]+$")
@@ -110,7 +110,10 @@ def main(argv: list[str]) -> int:
         if handler.suffix == ".py"
         else ["bash", str(handler)]
     )
-    result = flext_u.Cli.run_raw(command, capture=False)
+    result = flext_u.Cli.run(
+        command,
+        m.Cli.RunRequest(check=False, output=c.Cli.ProcessOutputMode.INHERIT),
+    )
     if result.failure:
         cli.print(result.error or "dispatcher command failed", error=True)
         return 1
