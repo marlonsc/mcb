@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
 
-from flext_cli import p as cli_p, u
+from flext_cli import m as cli_m, p as cli_p, u
 from flext_core import FlextResult, p
 from kubernetes_validate import (
     InvalidSchemaError,
@@ -355,7 +355,7 @@ def _run_renderer(cmd: list[str]) -> p.Result[cli_p.Cli.CommandOutput]:
         Captured output and process outcome, or the launch failure.
 
     """
-    return u.Cli.run_raw(cmd, timeout=60)
+    return u.Cli.run(cmd, cli_m.Cli.RunRequest(timeout=60, check=False))
 
 
 def _render_target(target: McbScriptsGitOpsTarget) -> McbScriptsRenderOutcome:

@@ -21,7 +21,24 @@ if TYPE_CHECKING:
     from scripts.utilities import ScriptsMcbScriptsUtilities, u
 
 
-__all__: tuple[str, ...] = (
+_LAZY_IMPORTS: dict[str, str | tuple[str, str]] = {
+    "ScriptsMcbScriptsConstants": ".constants",
+    "ScriptsMcbScriptsModels": ".models",
+    "ScriptsMcbScriptsProtocols": ".protocols",
+    "ScriptsMcbScriptsService": ".base",
+    "ScriptsMcbScriptsTypes": ".typings",
+    "ScriptsMcbScriptsUtilities": ".utilities",
+    "c": ".constants",
+    "configure_logging": "mcb_scripts",
+    "get_logger": "mcb_scripts",
+    "m": ".models",
+    "p": ".protocols",
+    "r": "mcb_scripts",
+    "s": "mcb_scripts",
+    "t": ".typings",
+    "u": ".utilities",
+}
+__all__ = (
     "ScriptsMcbScriptsConstants",
     "ScriptsMcbScriptsModels",
     "ScriptsMcbScriptsProtocols",
@@ -39,25 +56,4 @@ __all__: tuple[str, ...] = (
     "u",
 )
 
-install_lazy_exports(
-    __name__,
-    globals(),
-    {
-        "ScriptsMcbScriptsConstants": ".constants",
-        "ScriptsMcbScriptsModels": ".models",
-        "ScriptsMcbScriptsProtocols": ".protocols",
-        "ScriptsMcbScriptsService": ".base",
-        "ScriptsMcbScriptsTypes": ".typings",
-        "ScriptsMcbScriptsUtilities": ".utilities",
-        "c": ".constants",
-        "configure_logging": "mcb_scripts",
-        "get_logger": "mcb_scripts",
-        "m": ".models",
-        "p": ".protocols",
-        "r": "mcb_scripts",
-        "s": "mcb_scripts",
-        "t": ".typings",
-        "u": ".utilities",
-    },
-    public_exports=__all__,
-)
+install_lazy_exports(__name__, globals(), _LAZY_IMPORTS)

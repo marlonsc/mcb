@@ -17,19 +17,15 @@ if TYPE_CHECKING:
     from mcb_scripts._protocols.settings import McbScriptsProtocolsSettings
 
 
-__all__: tuple[str, ...] = (
+_LAZY_IMPORTS: dict[str, str | tuple[str, str]] = {
+    "McbScriptsProtocolsBase": ".base",
+    "McbScriptsProtocolsConfig": ".config",
+    "McbScriptsProtocolsSettings": ".settings",
+}
+__all__ = (
     "McbScriptsProtocolsBase",
     "McbScriptsProtocolsConfig",
     "McbScriptsProtocolsSettings",
 )
 
-install_lazy_exports(
-    __name__,
-    globals(),
-    {
-        "McbScriptsProtocolsBase": ".base",
-        "McbScriptsProtocolsConfig": ".config",
-        "McbScriptsProtocolsSettings": ".settings",
-    },
-    public_exports=__all__,
-)
+install_lazy_exports(__name__, globals(), _LAZY_IMPORTS)

@@ -33,7 +33,31 @@ if TYPE_CHECKING:
     from mcb_scripts.utilities import McbScriptsUtilities, u
 
 
-__all__: tuple[str, ...] = (
+_LAZY_IMPORTS: dict[str, str | tuple[str, str]] = {
+    "McbResult": ".result",
+    "McbScriptsBaseCommandSettings": ".settings",
+    "McbScriptsBaseSettings": ".settings",
+    "McbScriptsConstants": ".constants",
+    "McbScriptsModels": ".models",
+    "McbScriptsProtocols": ".protocols",
+    "McbScriptsQltyCategory": ".constants",
+    "McbScriptsService": ".service",
+    "McbScriptsSettings": ".settings",
+    "McbScriptsSeverity": ".constants",
+    "McbScriptsTypes": ".typings",
+    "McbScriptsUtilities": ".utilities",
+    "McbService": ".core",
+    "c": ".constants",
+    "configure_logging": ".logger",
+    "get_logger": ".logger",
+    "m": ".models",
+    "p": ".protocols",
+    "r": ".core",
+    "s": ".service",
+    "t": ".typings",
+    "u": ".utilities",
+}
+__all__ = (
     "McbResult",
     "McbScriptsBaseCommandSettings",
     "McbScriptsBaseSettings",
@@ -58,32 +82,4 @@ __all__: tuple[str, ...] = (
     "u",
 )
 
-install_lazy_exports(
-    __name__,
-    globals(),
-    {
-        "McbResult": ".result",
-        "McbScriptsBaseCommandSettings": ".settings",
-        "McbScriptsBaseSettings": ".settings",
-        "McbScriptsConstants": ".constants",
-        "McbScriptsModels": ".models",
-        "McbScriptsProtocols": ".protocols",
-        "McbScriptsQltyCategory": ".constants",
-        "McbScriptsService": ".service",
-        "McbScriptsSettings": ".settings",
-        "McbScriptsSeverity": ".constants",
-        "McbScriptsTypes": ".typings",
-        "McbScriptsUtilities": ".utilities",
-        "McbService": ".core",
-        "c": ".constants",
-        "configure_logging": ".logger",
-        "get_logger": ".logger",
-        "m": ".models",
-        "p": ".protocols",
-        "r": ".core",
-        "s": ".service",
-        "t": ".typings",
-        "u": ".utilities",
-    },
-    public_exports=__all__,
-)
+install_lazy_exports(__name__, globals(), _LAZY_IMPORTS)
