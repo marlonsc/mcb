@@ -33,6 +33,20 @@ ManagedArtifacts:
       - "/.vscode/"
       - "/.waza.yaml"
       - "/opencode.jsonc"
+      # Agent copies and instruction files: AGENTS.md is the only instruction file.
+      - "CLAUDE.md"
+      - "GEMINI.md"
+      - "CODEBUDDY.md"
+      - ".cursorrules"
+      - ".windsurfrules"
+      - ".beads/"
+      - ".serena/"
+      - "/.aihub/"
+      - "/.claude/"
+      - "/.codex/"
+      - "/.gc/"
+      - "/.opencode/"
+      - "/.github/copilot-instructions.md"
       # Tool output. A report is produced by a gate, never authored; regenerate
       # it with the owning make verb instead of committing a snapshot.
       - "*.sarif"
