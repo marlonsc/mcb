@@ -63,7 +63,6 @@ Infra:
       project_overrides:
         mcb-scripts:
           keep_root_files:
-          - CODEBUDDY.md
           - QODER.md
           - codex.md
           - CONVENTIONS.md
@@ -83,7 +82,6 @@ Infra:
           - monitoring
           - systemd
           - osv-scanner.toml
-          - opencode.jsonc
           - assets
           - experiments
           - reports
