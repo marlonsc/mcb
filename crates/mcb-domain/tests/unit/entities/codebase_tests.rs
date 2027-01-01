@@ -344,6 +344,27 @@ mod context {
         Ok(())
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn graph_rejects_unserializable_path_on_isolated_node() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let mut data = graph_data();
+        data.edges.clear();
+        data.nodes[0].file = OsString::from_vec(vec![0xff]).into();
+        assert!(serde_json::to_value(&data.nodes[0].file).is_err());
+        assert!(CodeGraph::try_from(data).is_err());
+    }
+
+    #[test]
+    fn graph_rejects_unserializable_timestamp() {
+        let mut data = graph_data();
+        data.origin.timestamp = UNIX_EPOCH - std::time::Duration::from_secs(1);
+        assert!(serde_json::to_value(data.origin.timestamp).is_err());
+        assert!(CodeGraph::try_from(data).is_err());
+    }
+
     #[test]
     fn invalid_graph_cannot_be_published() {
         let mut empty = graph_data();

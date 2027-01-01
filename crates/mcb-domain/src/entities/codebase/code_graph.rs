@@ -140,7 +140,7 @@ impl CodeGraph {
 }
 
 pub(super) fn validate_path(path: &Path) -> Result<()> {
-    if path.as_os_str().is_empty()
+    if path.to_str().is_none_or(str::is_empty)
         || !path
             .components()
             .all(|part| matches!(part, Component::Normal(_)))
@@ -156,6 +156,11 @@ impl TryFrom<GraphData> for CodeGraph {
     type Error = Error;
 
     fn try_from(data: GraphData) -> Result<Self> {
+        if data.origin.timestamp < SystemTime::UNIX_EPOCH {
+            return Err(Error::invalid_argument(
+                "graph timestamp predates Unix epoch",
+            ));
+        }
         if data.origin.file_hash.trim().is_empty()
             || data.origin.revision.inner().is_nil()
             || data.origin.project_id.inner().is_nil()
