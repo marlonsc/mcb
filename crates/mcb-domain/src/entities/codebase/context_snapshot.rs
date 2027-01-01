@@ -1,13 +1,15 @@
 //! A context generation bound to one immutable code graph.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_with::serde_as;
 
-use super::CodeGraph;
+use super::code_graph::validate_path;
+use super::{CodeGraph, FileSnapshot, GraphRevision};
 use crate::entities::WorkflowState;
 use crate::value_objects::{ContextId, ObservationId, ProjectId, WorktreeId};
 use crate::{Error, Result};
@@ -49,6 +51,69 @@ pub enum ScopeSelection {
     File(PathBuf),
 }
 
+impl ScopeSelection {
+    fn contains(&self, path: &Path) -> bool {
+        match self {
+            Self::Project => true,
+            Self::File(target) => path == target,
+            Self::Crate(root) | Self::Module(root) => path.starts_with(root),
+        }
+    }
+
+    fn validate(&self) -> Result<()> {
+        match self {
+            Self::Project => Ok(()),
+            Self::Crate(path) | Self::Module(path) | Self::File(path) => validate_path(path),
+        }
+    }
+}
+
+/// Independent evidence supplied by the authorized storage adapter.
+/// The adapter verifies the revision digest and resolves links before use.
+#[derive(Debug, Clone, Copy)]
+pub struct SnapshotSource<'a> {
+    /// Revision retrieved from the authorized partition.
+    pub origin: &'a GraphRevision,
+    /// Selection authorized for this request.
+    pub scope: &'a ScopeFilter,
+    /// Borrowed codebase manifest, including files with no declarations.
+    pub files: &'a HashMap<String, FileSnapshot>,
+}
+
+impl SnapshotSource<'_> {
+    fn validate(self, graph: &CodeGraph) -> Result<()> {
+        if self.origin != graph.origin()
+            || self.scope.project_id != self.origin.project_id
+            || self.scope.worktree_id != self.origin.worktree_id
+        {
+            return Err(Error::invalid_argument("graph outside authorized revision"));
+        }
+        let selection = &self.scope.selection;
+        selection.validate()?;
+        let mut represented = matches!(selection, ScopeSelection::Project);
+        for (key, file) in self.files {
+            let path = Path::new(key);
+            validate_path(path)?;
+            if key != &file.path {
+                return Err(Error::invalid_argument("invalid manifest entry"));
+            }
+            represented |= selection.contains(path);
+        }
+        if !represented {
+            return Err(Error::invalid_argument("missing scope evidence"));
+        }
+        if !graph.files().all(|path| {
+            selection.contains(path)
+                && path
+                    .to_str()
+                    .is_some_and(|key| self.files.contains_key(key))
+        }) {
+            return Err(Error::invalid_argument("graph file outside manifest scope"));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct VcsSnapshot {
     commit_hash: String,
@@ -72,8 +137,7 @@ struct SnapshotData {
 }
 
 /// A read-only capture. Cloning shares the immutable graph.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(try_from = "SnapshotData")]
+#[derive(Debug, Clone, Serialize)]
 pub struct ContextSnapshot(SnapshotData);
 
 impl ContextSnapshot {
@@ -87,11 +151,13 @@ impl ContextSnapshot {
         freshness: ContextFreshness,
         memory_state: Vec<ObservationId>,
         commit_hash: String,
-        scope: ScopeFilter,
+        source: SnapshotSource<'_>,
         version: u64,
     ) -> Result<Self> {
+        let scope = source.scope;
+        source.validate(&graph)?;
         Ok(Self(SnapshotData {
-            id: Self::identity(&graph, &commit_hash, &scope, version)?,
+            id: Self::identity(&graph, &commit_hash, scope, version)?,
             project_id: scope.project_id,
             worktree_id: scope.worktree_id,
             timestamp: graph.origin().timestamp,
@@ -100,7 +166,7 @@ impl ContextSnapshot {
             graph,
             memory_state,
             vcs_state: VcsSnapshot { commit_hash },
-            scope,
+            scope: scope.clone(),
             version,
         }))
     }
@@ -115,27 +181,6 @@ impl ContextSnapshot {
             return Err(Error::invalid_argument("missing commit hash"));
         }
         let origin = graph.origin();
-        if scope.project_id != origin.project_id || scope.worktree_id != origin.worktree_id {
-            return Err(Error::invalid_argument("graph outside requested worktree"));
-        }
-        match &scope.selection {
-            ScopeSelection::Project => {}
-            ScopeSelection::Crate(path)
-            | ScopeSelection::Module(path)
-            | ScopeSelection::File(path) => {
-                super::code_graph::validate_path(path)?;
-                let single_file = matches!(&scope.selection, ScopeSelection::File(_));
-                if !graph.files().all(|file| {
-                    if single_file {
-                        file == path.as_path()
-                    } else {
-                        file.starts_with(path)
-                    }
-                }) {
-                    return Err(Error::invalid_argument("graph contains out-of-scope files"));
-                }
-            }
-        }
         let key =
             serde_json::to_string(&(origin.revision, commit, &origin.file_hash, scope, version))?;
         Ok(ContextId::from_name(&key))
@@ -145,6 +190,18 @@ impl ContextSnapshot {
     #[must_use]
     pub fn id(&self) -> ContextId {
         self.0.id
+    }
+
+    /// Capture time used for freshness and timeline ordering.
+    #[must_use]
+    pub fn timestamp(&self) -> SystemTime {
+        self.0.timestamp
+    }
+
+    /// Commit at capture time, before applying local content changes.
+    #[must_use]
+    pub fn commit_hash(&self) -> &str {
+        &self.0.vcs_state.commit_hash
     }
 
     /// Generation used for compare-and-swap updates.
@@ -176,14 +233,23 @@ impl ContextSnapshot {
     pub fn graph(&self) -> &CodeGraph {
         &self.0.graph
     }
-}
 
-impl TryFrom<SnapshotData> for ContextSnapshot {
-    type Error = Error;
+    /// Restore a capture only against an independently authorized manifest.
+    ///
+    /// # Errors
+    /// Rejects malformed data and any mismatch with the supplied evidence.
+    pub fn restore<'de, D: Deserializer<'de>>(
+        input: D,
+        source: SnapshotSource<'_>,
+    ) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error as _;
 
-    fn try_from(data: SnapshotData) -> Result<Self> {
+        let data = SnapshotData::deserialize(input)?;
         let graph = &data.graph;
-        if data.project_id != data.scope.project_id
+        data.scope.selection.validate().map_err(D::Error::custom)?;
+        source.validate(graph).map_err(D::Error::custom)?;
+        if &data.scope != source.scope
+            || data.project_id != data.scope.project_id
             || data.worktree_id != data.scope.worktree_id
             || data.timestamp != graph.origin().timestamp
             || data.id
@@ -192,11 +258,10 @@ impl TryFrom<SnapshotData> for ContextSnapshot {
                     &data.vcs_state.commit_hash,
                     &data.scope,
                     data.version,
-                )?
+                )
+                .map_err(D::Error::custom)?
         {
-            return Err(Error::invalid_argument(
-                "snapshot and graph identity mismatch",
-            ));
+            return Err(D::Error::custom("snapshot and graph identity mismatch"));
         }
         Ok(Self(data))
     }

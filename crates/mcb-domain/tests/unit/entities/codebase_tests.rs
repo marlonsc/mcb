@@ -136,15 +136,37 @@ mod context {
     use mcb_domain::entities::code::{RelationshipKind, Symbol, SymbolKind};
     use mcb_domain::entities::codebase::{
         CodeEdge, CodeGraph, CodeNode, ContextFreshness, ContextSnapshot, Direction, GraphData,
-        GraphRevision, ScopeFilter, ScopeSelection,
+        GraphRevision, ScopeFilter, ScopeSelection, SnapshotSource,
     };
     use mcb_domain::value_objects::{GraphId, NodeId, Position, ProjectId, Span, WorktreeId};
     use rstest::rstest;
 
-    fn span(offset: usize) -> Span {
+    fn manifest(path: &str) -> super::CodebaseSnapshot {
+        let file = super::FileSnapshot {
+            path: path.into(),
+            size: 0,
+            ..super::default_file()
+        };
+        super::CodebaseSnapshot {
+            id: "snapshot".into(),
+            created_at: 0,
+            collection: "workspace".into(),
+            files: [(path.into(), file)].into(),
+            total_files: 1,
+            total_size: 0,
+        }
+    }
+
+    fn span(offset: u8) -> Span {
+        let position = |byte_offset| Position {
+            line: 1,
+            column: byte_offset + 1,
+            byte_offset,
+        };
+        let offset = usize::from(offset);
         Span {
-            start: Position::from_zero_based(0, offset, offset),
-            end: Position::from_zero_based(0, offset + 1, offset + 1),
+            start: position(offset),
+            end: position(offset + 1),
         }
     }
 
@@ -230,19 +252,40 @@ mod context {
         let revision = data.origin.revision;
         let version = 7;
         let expected = serde_json::to_value(&data)?;
+        let origin = data.origin.clone();
+        let manifest = manifest("lib.py");
+        let source = SnapshotSource {
+            origin: &origin,
+            scope: &scope,
+            files: &manifest.files,
+        };
         let snapshot = ContextSnapshot::capture(
             Arc::new(CodeGraph::try_from(data)?),
             WorkflowState::Initializing,
             ContextFreshness::Fresh,
             Vec::new(),
             "head".into(),
-            scope.clone(),
+            source,
             version,
         )?;
         let mut json = serde_json::to_value(&snapshot)?;
-        let restored: ContextSnapshot = serde_json::from_value(json.clone())?;
+        let restored = ContextSnapshot::restore(json.clone(), source)?;
+        let mut alias = json.clone();
+        alias["scope"]["selection"]["File"] = "lib.py/".into();
+        assert!(ContextSnapshot::restore(alias, source).is_err());
+        let alias_scope = ScopeFilter {
+            selection: ScopeSelection::File("lib.py/".into()),
+            ..scope.clone()
+        };
+        let alias_source = SnapshotSource {
+            scope: &alias_scope,
+            ..source
+        };
+        assert!(ContextSnapshot::restore(json.clone(), alias_source).is_err());
         assert_eq!(snapshot.id(), restored.id());
         assert_eq!(restored.version(), version);
+        assert_eq!(restored.timestamp(), UNIX_EPOCH);
+        assert_eq!(restored.commit_hash(), "head");
         assert_eq!(restored.graph().origin().revision, revision);
         assert_eq!(restored.graph().origin().timestamp, UNIX_EPOCH);
         assert_eq!(restored.project_id(), scope.project_id);
@@ -270,21 +313,179 @@ mod context {
         }
         let mut advanced = json.clone();
         advanced["version"] = (restored.version() + 1).into();
-        assert!(serde_json::from_value::<ContextSnapshot>(advanced).is_err());
+        assert!(ContextSnapshot::restore(advanced, source).is_err());
         let mut changed = json.clone();
         changed["graph"]["file_hash"] = "edited".into();
-        assert!(serde_json::from_value::<ContextSnapshot>(changed).is_err());
+        assert!(ContextSnapshot::restore(changed, source).is_err());
         let mut later = json.clone();
         later["timestamp"]["secs_since_epoch"] = 1.into();
-        assert!(serde_json::from_value::<ContextSnapshot>(later).is_err());
+        assert!(ContextSnapshot::restore(later, source).is_err());
         let mut foreign = json.clone();
         foreign["scope"]["project_id"] = serde_json::to_value(ProjectId::new())?;
-        assert!(serde_json::from_value::<ContextSnapshot>(foreign).is_err());
+        assert!(ContextSnapshot::restore(foreign, source).is_err());
         let mut moved = json.clone();
         moved["scope"]["worktree_id"] = serde_json::to_value(WorktreeId::new())?;
-        assert!(serde_json::from_value::<ContextSnapshot>(moved).is_err());
+        assert!(ContextSnapshot::restore(moved, source).is_err());
         json["graph"]["worktree_id"] = serde_json::to_value(WorktreeId::new())?;
-        assert!(serde_json::from_value::<ContextSnapshot>(json).is_err());
+        assert!(ContextSnapshot::restore(json, source).is_err());
+        Ok(())
+    }
+
+    fn capture(
+        graph: &Arc<CodeGraph>,
+        source: SnapshotSource<'_>,
+    ) -> mcb_domain::Result<ContextSnapshot> {
+        ContextSnapshot::capture(
+            Arc::clone(graph),
+            WorkflowState::Initializing,
+            ContextFreshness::Fresh,
+            Vec::new(),
+            "head".into(),
+            source,
+            1,
+        )
+    }
+
+    #[rstest]
+    #[case::file(ScopeSelection::File("src/api/empty.py".into()))]
+    #[case::module(ScopeSelection::Module("src/api".into()))]
+    #[case::crate_scope(ScopeSelection::Crate("src/api".into()))]
+    #[case::project(ScopeSelection::Project)]
+    fn symbol_free_scope_requires_manifest_evidence(
+        #[case] selection: ScopeSelection,
+    ) -> mcb_domain::Result<()> {
+        let mut data = graph_data();
+        data.nodes.clear();
+        data.edges.clear();
+        let origin = data.origin.clone();
+        let graph = Arc::new(CodeGraph::try_from(data)?);
+        let scope = ScopeFilter {
+            project_id: origin.project_id,
+            worktree_id: origin.worktree_id,
+            selection,
+        };
+        let files = manifest("src/api/empty.py");
+        let source = SnapshotSource {
+            scope: &scope,
+            origin: &origin,
+            files: &files.files,
+        };
+        let json = serde_json::to_value(capture(&graph, source)?)?;
+        ContextSnapshot::restore(json.clone(), source)?;
+        let empty = SnapshotSource {
+            files: &std::collections::HashMap::new(),
+            ..source
+        };
+        let project = scope.selection == ScopeSelection::Project;
+        assert_eq!(capture(&graph, empty).is_ok(), project);
+        assert_eq!(
+            ContextSnapshot::restore(json.clone(), empty).is_ok(),
+            project
+        );
+        if !project {
+            let sibling = manifest("src/api_v2/empty.py");
+            let outside = SnapshotSource {
+                files: &sibling.files,
+                ..source
+            };
+            assert!(capture(&graph, outside).is_err());
+            assert!(ContextSnapshot::restore(json, outside).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn file_scope_accepts_a_full_manifest_but_excludes_other_nodes() -> mcb_domain::Result<()> {
+        let data = graph_data();
+        let origin = data.origin.clone();
+        let scope = ScopeFilter {
+            project_id: origin.project_id,
+            worktree_id: origin.worktree_id,
+            selection: ScopeSelection::File("lib.py".into()),
+        };
+        let mut full = manifest("lib.py");
+        let other = manifest("src/b.py");
+        full.files.extend(other.files.clone());
+        full.total_files = full.files.len();
+        let source = SnapshotSource {
+            origin: &origin,
+            scope: &scope,
+            files: &full.files,
+        };
+        let graph = Arc::new(CodeGraph::try_from(data)?);
+        let json = serde_json::to_value(capture(&graph, source)?)?;
+        ContextSnapshot::restore(json.clone(), source)?;
+        let absent = SnapshotSource {
+            files: &other.files,
+            ..source
+        };
+        assert!(capture(&graph, absent).is_err());
+        assert!(ContextSnapshot::restore(json.clone(), absent).is_err());
+        let mut outside = json;
+        outside["graph"]["edges"] = serde_json::json!([]);
+        outside["graph"]["nodes"][1]["file"] = "src/b.py".into();
+        let graph: CodeGraph = serde_json::from_value(outside["graph"].clone())?;
+        assert!(capture(&Arc::new(graph), source).is_err());
+        assert!(ContextSnapshot::restore(outside, source).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn manifest_must_match_graph_and_authorized_scope() -> mcb_domain::Result<()> {
+        let data = graph_data();
+        let origin = data.origin.clone();
+        let graph = Arc::new(CodeGraph::try_from(data)?);
+        let scope = ScopeFilter {
+            project_id: origin.project_id,
+            worktree_id: origin.worktree_id,
+            selection: ScopeSelection::Project,
+        };
+        let files = manifest("lib.py");
+        let source = SnapshotSource {
+            origin: &origin,
+            scope: &scope,
+            files: &files.files,
+        };
+        let json = serde_json::to_value(capture(&graph, source)?)?;
+        let mut wrong_path = manifest("lib.py");
+        for file in wrong_path.files.values_mut() {
+            file.path = "elsewhere.py".into();
+        }
+        let absent = manifest("another.py");
+        let mut changed = origin.clone();
+        changed.file_hash = "different".into();
+        let mut different = origin.clone();
+        different.revision = GraphId::new();
+        for invalid in [
+            SnapshotSource {
+                files: &wrong_path.files,
+                ..source
+            },
+            SnapshotSource {
+                files: &absent.files,
+                ..source
+            },
+            SnapshotSource {
+                origin: &changed,
+                ..source
+            },
+            SnapshotSource {
+                origin: &different,
+                ..source
+            },
+        ] {
+            assert!(capture(&graph, invalid).is_err());
+            assert!(ContextSnapshot::restore(json.clone(), invalid).is_err());
+        }
+        let restricted = ScopeFilter {
+            selection: ScopeSelection::File("lib.py".into()),
+            ..scope
+        };
+        let narrower = SnapshotSource {
+            scope: &restricted,
+            ..source
+        };
+        assert!(ContextSnapshot::restore(json, narrower).is_err());
         Ok(())
     }
 
@@ -293,9 +494,12 @@ mod context {
         let data = graph_data();
         let project = data.origin.project_id;
         let worktree = data.origin.worktree_id;
+        let origin = data.origin.clone();
+        let manifest = manifest("lib.py");
         let graph = Arc::new(CodeGraph::try_from(data)?);
         for (project_id, worktree_id, file) in [
             (project, worktree, "../lib.py"),
+            (project, worktree, "lib.py/"),
             (project, worktree, "other.py"),
             (ProjectId::new(), worktree, "lib.py"),
             (project, WorktreeId::new(), "lib.py"),
@@ -306,10 +510,14 @@ mod context {
                 ContextFreshness::Fresh,
                 Vec::new(),
                 "head".into(),
-                ScopeFilter {
-                    project_id,
-                    worktree_id,
-                    selection: ScopeSelection::File(file.into()),
+                SnapshotSource {
+                    origin: &origin,
+                    scope: &ScopeFilter {
+                        project_id,
+                        worktree_id,
+                        selection: ScopeSelection::File(file.into()),
+                    },
+                    files: &manifest.files,
                 },
                 1,
             );
@@ -373,6 +581,15 @@ mod context {
         let mut escape = graph_data();
         escape.nodes[0].file = "../other.py".into();
         assert!(CodeGraph::try_from(escape).is_err());
+        for alias in ["src/./lib.py", "src//lib.py", "src/lib.py/"] {
+            let mut data = graph_data();
+            data.nodes[1].file = alias.into();
+            data.edges.clear();
+            assert!(CodeGraph::try_from(data).is_err());
+        }
+        let mut foreign = graph_data();
+        foreign.edges[0].2.file = "lib.py/".into();
+        assert!(CodeGraph::try_from(foreign).is_err());
         let mut foreign = graph_data();
         foreign.edges[0].2.file = "other.py".into();
         assert!(CodeGraph::try_from(foreign).is_err());

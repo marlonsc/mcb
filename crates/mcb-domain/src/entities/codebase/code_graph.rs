@@ -58,7 +58,7 @@ pub enum Direction {
 }
 
 /// Provenance shared by all nodes and occurrences.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphRevision {
     /// Immutable revision identifier.
     pub revision: GraphId,
@@ -141,6 +141,7 @@ impl CodeGraph {
 
 pub(super) fn validate_path(path: &Path) -> Result<()> {
     if path.to_str().is_none_or(str::is_empty)
+        || path.components().collect::<PathBuf>().as_os_str() != path.as_os_str()
         || !path
             .components()
             .all(|part| matches!(part, Component::Normal(_)))
@@ -197,7 +198,7 @@ impl TryFrom<GraphData> for CodeGraph {
             edge.span.validate().map_err(Error::invalid_argument)?;
             let source = result.position(from)?;
             let target = result.position(to)?;
-            if edge.file != result.graph[source].file {
+            if edge.file.as_os_str() != result.graph[source].file.as_os_str() {
                 return Err(Error::invalid_argument("occurrence outside source file"));
             }
             result.graph.add_edge(source, target, edge);
