@@ -107,8 +107,8 @@ Rationale:
 The domain defines `ContextSnapshot` here. Each snapshot belongs to one project
 and worktree. At capture and restore, require the snapshot's `project_id` to
 equal both `scope.project_id` and `graph.origin().project_id`. Its `worktree_id`
-must equal both `scope.worktree_id` and `graph.origin().worktree_id`. Reject
-files outside `scope.selection`. The snapshot retains the graph revision through
+must equal both `scope.worktree_id` and `graph.origin().worktree_id`.
+The snapshot retains the graph revision through
 `graph.origin().revision`, including when restored from an archive. Copy
 `graph.origin().timestamp` into the snapshot at capture. Reject any
 difference between those timestamps on restore.
@@ -125,16 +125,22 @@ and its link metadata, never the live checkout.
 Pass canonical worktree-relative paths to the domain. `Project` covers this
 worktree only. `File` requires an exact match. `Crate` and `Module` require
 a prefix of whole path components, so `src/api` excludes `src/api_v2`.
-Reject links that leave the authorized selection even within the worktree.
+Reject access through links that leave the authorized selection even within
+the worktree.
 
 Before capture or restore, the adapter must obtain the revision's
 [source manifest](042-knowledge-graph-code-context.md#3-storage-and-persistence)
 from the authorized partition independently of the snapshot payload.
-Validate the revision, digest and every manifest path against the selection.
-For `File`, require the exact file. For `Crate` or `Module`, require at least
-one file under the selected path. A file without declarations still counts.
-An empty graph alone proves no membership. Reject missing or mismatched
-evidence before returning a snapshot.
+Validate the revision and digest against the complete worktree manifest.
+Check every key and file path for canonical form and require each key to
+equal its entry's path. Keep valid entries outside `scope.selection` in the
+manifest without granting access to them.
+
+For `File`, require the selected file in the manifest. For `Crate` or
+`Module`, require at least one entry under the selected path. Files without
+declarations count as evidence even when the graph is empty. Every graph
+node and occurrence must reference a manifest entry inside the selection.
+Reject missing or mismatched evidence before returning a snapshot.
 
 Only the private `SnapshotData` record accepts direct deserialization.
 Restore a snapshot through `ContextSnapshot::restore(input, source)`.
@@ -143,6 +149,10 @@ The adapter verifies the revision digest and resolves links before supplying
 manifest. The domain checks the decoded record against that evidence and
 recomputes its identity. The adapter remains responsible for authorization
 and observation checks before exposing the result.
+
+Consumers read the capture time through `snapshot.timestamp()` and borrow
+the captured VCS commit through `snapshot.commit_hash()`. Both accessors
+leave the underlying record private.
 
 Each `ObservationId` in `memory_state` identifies an immutable observation
 captured with this snapshot. The adapter verifies each observation's

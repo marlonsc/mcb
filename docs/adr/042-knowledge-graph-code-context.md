@@ -180,7 +180,7 @@ On `load`, retrieve the record and its separate manifest within that same
 partition. Reconstruct one `GraphRevision` from the flattened fields.
 Before exposing the graph, require `revision` to match both the requested ID
 and the row key, and `project_id` and `worktree_id` to match the authorized
-snapshot. Require `origin.timestamp == snapshot.timestamp` as specified in
+snapshot. Require `origin.timestamp == snapshot.timestamp()` as specified in
 [ADR-041 §2](041-integrated-context-system-architecture.md#2-core-data-model). Check `file_hash` against
 the digest of the captured manifest. Verify each node and occurrence path
 against that manifest and the [snapshot scope](041-integrated-context-system-architecture.md#2-core-data-model).

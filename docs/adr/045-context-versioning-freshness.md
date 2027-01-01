@@ -105,7 +105,7 @@ impl StalenessComputer {
         signals: &StalenessSignal,
     ) -> Result<ContextFreshness> {
         let age = SystemTime::now()
-            .duration_since(snapshot.timestamp)
+            .duration_since(snapshot.timestamp())
             .unwrap_or_default();
 
         // Signal-based override
@@ -130,7 +130,7 @@ impl StalenessComputer {
         } else {
             // Very old + check if code actually changed
             let has_changes = self.vcs_provider
-                .has_changes_since(snapshot.vcs_state.commit_hash.as_str())
+                .has_changes_since(snapshot.commit_hash())
                 .await?;
 
             if has_changes {
