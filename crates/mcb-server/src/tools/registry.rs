@@ -218,9 +218,7 @@ register_tool!(
     schema_summarize_session, call_summarize_session, SUMMARIZE_SESSION_DESCRIPTOR,
     session, SummarizeSessionArgs => SessionArgs,
     "summarize_session",
-    "Generate a summary of a session's activity.\n\
-     Produces a structured overview of tool calls, decisions,\n\
-     delegations, and outcomes for the given session."
+    "Retrieve a stored session summary by session ID."
 );
 
 // ---------------------------------------------------------------------------

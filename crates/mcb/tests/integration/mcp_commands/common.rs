@@ -25,7 +25,7 @@ const OP_TIMEOUT: Duration =
 /// Server startup timeout -- longer to allow fastembed model download on first cold CI run.
 /// The `AllMiniLML6V2` ONNX model (~90MB) must be downloaded from `HuggingFace` on first run.
 /// Subsequent runs use the cached model and start in <3s.
-const STARTUP_TIMEOUT: Duration =
+pub(crate) const STARTUP_TIMEOUT: Duration =
     Duration::from_secs(mcb_utils::constants::testing::TEST_STARTUP_TIMEOUT_SECS);
 
 // --- Temp DB cleanup ---
@@ -90,7 +90,7 @@ fn get_mcb_path() -> PathBuf {
 
 // --- Test command & client ---
 
-fn create_test_command() -> (Command, PathBuf) {
+pub(crate) fn create_test_command() -> (Command, PathBuf) {
     let mcb_path = get_mcb_path();
     let mut cmd = Command::new(mcb_path);
     let unique_db = std::env::temp_dir().join(format!(
