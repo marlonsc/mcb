@@ -109,7 +109,9 @@ and worktree. At capture and restore, require the snapshot's `project_id` to
 equal both `scope.project_id` and `graph.origin().project_id`. Its `worktree_id`
 must equal both `scope.worktree_id` and `graph.origin().worktree_id`. Reject
 files outside `scope.selection`. The snapshot retains the graph revision through
-`graph.origin().revision`, including when restored from an archive.
+`graph.origin().revision`, including when restored from an archive. Copy
+`graph.origin().timestamp` into the snapshot at capture. Reject any
+difference between those timestamps on restore.
 
 Before capture or restore, the storage adapter validates the selection and
 every source path against the authorized worktree root for that revision.
@@ -117,7 +119,8 @@ Reject empty paths, absolute paths, drive prefixes and parent traversal.
 Resolve each component, including symlink chains, under that root. Reject
 unresolved links and any escape, including links to external files or
 directories. Use the verified target for access. For archives, resolve
-against the captured tree and its link metadata, never the live checkout.
+against the [immutable tree stored with the revision](042-knowledge-graph-code-context.md#3-storage-and-persistence)
+and its link metadata, never the live checkout.
 
 Pass canonical worktree-relative paths to the domain. `Project` covers this
 worktree only. `File` requires an exact match. `Crate` and `Module` require
@@ -127,6 +130,7 @@ Reject links that leave the authorized selection even within the worktree.
 ```rust
 // Logical fields of the read-only snapshot in entities/codebase/context_snapshot.rs
 
+#[serde_as]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ContextSnapshot {
     pub id: ContextId,
@@ -135,14 +139,15 @@ pub struct ContextSnapshot {
     pub timestamp: SystemTime,
     pub workflow_state: WorkflowState,  // From ADR-034
     pub freshness: ContextFreshness,    // From ADR-035
+    #[serde_as(as = "Arc<_>")]
     pub graph: Arc<CodeGraph>,          // From ADR-042
-    pub memory_state: MemorySnapshot,   // Observations at this time
+    pub memory_state: Vec<ObservationId>,
     pub vcs_state: VcsSnapshot,         // Git state at this time
     pub scope: ScopeFilter,
     pub version: u64,                   // Monotonic for CAS operations
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Copy, Serialize, Deserialize)]
 pub enum ContextFreshness {
     Fresh,              // < 5s old
     Acceptable,         // 5-30s old

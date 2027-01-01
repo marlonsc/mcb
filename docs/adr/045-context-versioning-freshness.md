@@ -149,9 +149,9 @@ Only a bound `VersionedContextStore` implements `TimelineQuery`. Its constructor
 checks the requested project, worktree and full scope against the caller's
 authorization before opening the timeline. Reject mismatches before any lookup,
 including `scope.project_id != project_id` or `scope.worktree_id != worktree_id`.
-Compare the authorized selection with `scope.selection` using the
-[canonical paths in ADR-041 §2](041-integrated-context-system-architecture.md#2-core-data-model).
-Require the same selection kind and path before binding the instance. Inject
+Require the authorized selection and `scope.selection` to have the same kind.
+`Project` has no path. For `Crate`, `Module` and `File`, also require identical
+[canonical paths](041-integrated-context-system-architecture.md#2-core-data-model). Inject
 the resulting instance into the consumer for that authorization only.
 
 ```rust
@@ -194,6 +194,10 @@ Partition live and archived snapshots by the instance's project, worktree
 and scope before ordering or selecting by time. A shared backend must apply
 all three predicates before any limit or nearest-time comparison. A missing
 match stays missing even when another partition has an exact timestamp.
+
+When snapshots in the same partition share the selected timestamp, both
+`get_at` and `closest` choose the highest `version` across live and archived
+snapshots.
 
 - `get_at` uses binary search to select the latest snapshot at or before the
   requested time. Return `Error::NoSnapshotBefore` if none qualifies.
@@ -296,8 +300,9 @@ search Result ranking and policy evaluation.
 
 ### Snapshot Lifecycle with Freshness
 
-Capture the current time, workflow state, shared graph, memory and VCS state
-within the snapshot's isolation boundary. Record freshness at capture and assign
+Capture workflow state, shared graph, memory and VCS state within the snapshot's
+isolation boundary. Use the graph revision's timestamp as the snapshot time.
+Record freshness at capture and assign
 a monotonically increasing version. Revalidate on staleness signals without
 mutating the snapshot. Demote stale search results, enforce policies that
 require fresh context and archive `StaleWithRisk` snapshots sooner.

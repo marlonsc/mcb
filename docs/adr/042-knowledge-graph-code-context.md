@@ -64,6 +64,7 @@ Use `Relationship.kind` directly for `CodeEdge.kind`. The proposal places
 source file and the span of the target reference.
 
 ```rust
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GraphRevision {
     pub revision: GraphId,
     pub project_id: ProjectId,
@@ -80,6 +81,7 @@ pub struct CodeGraph {
 
 pub struct EdgeId(usize);
 
+#[derive(Debug, Serialize, Deserialize)]
 pub struct CodeNode {
     pub id: NodeId,
     pub file: PathBuf,
@@ -87,6 +89,7 @@ pub struct CodeNode {
     pub symbol: Symbol,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
 pub struct CodeEdge {
     pub kind: RelationshipKind,
     pub file: PathBuf,
@@ -160,18 +163,22 @@ digest from `FileHashService`, ordered by path. Cover uncommitted changes
 and files without declarations. A rename or content change affects the
 aggregate. Extraction order does not.
 
-For each save or archival operation, the adapter commits the revision,
-its complete source manifest and the [link metadata required by ADR-041 §2](041-integrated-context-system-architecture.md#2-core-data-model)
-in one transaction. Store both records outside `GraphData`, keyed by
-`origin.revision`. If any write fails, abort the entire transaction.
+For each save or archival operation, the adapter commits the revision and
+its immutable source tree in one transaction. Bind the captured file bytes,
+complete manifest and [link metadata required by ADR-041 §2](041-integrated-context-system-architecture.md#2-core-data-model)
+to `origin.revision` outside `GraphData`. If any write fails, abort the
+entire transaction.
 
 On `load`, reconstruct one `GraphRevision` from the flattened fields.
 Before exposing the graph, require `revision` to match both the requested ID
 and the row key, and `project_id` and `worktree_id` to match the authorized
-snapshot. Check `timestamp` against the capture time and `file_hash` against
+snapshot. Require `origin.timestamp == snapshot.timestamp` as specified in
+[ADR-041 §2](041-integrated-context-system-architecture.md#2-core-data-model). Check `file_hash` against
 the digest of the captured manifest. Verify each node and occurrence path
 against that manifest and the [snapshot scope](041-integrated-context-system-architecture.md#2-core-data-model).
-Reject missing evidence or mismatches. Apply the same checks to archives.
+For archived reads, resolve links within that revision's tree and verify the
+resolved path and captured bytes against the manifest before returning them.
+Reject missing evidence or mismatches.
 
 An `EdgeId` is the zero-based ordinal of an occurrence in the revision's
 persisted edge list. Preserve insertion order on every round trip so identical
