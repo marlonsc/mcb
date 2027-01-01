@@ -16,19 +16,18 @@ use super::AstNode;
 pub struct AstDecoder;
 
 impl AstDecoder {
-    /// Convert Tree-sitter tree to unified `AstNode`
+    /// Decode the tree, rejecting any node whose span cannot slice the source.
     #[must_use]
     pub fn decode_tree(tree: &tree_sitter::Tree, source: &str) -> Option<AstNode> {
         Self::decode_node(tree.root_node(), source)
     }
 
-    /// Convert Tree-sitter node to unified `AstNode`
+    /// Decode a subtree only when all retained ranges fit the UTF-8 source.
     #[must_use]
     pub fn decode_node(node: Node, source: &str) -> Option<AstNode> {
         let kind = node.kind().to_owned();
         let span = Self::decode_span(node)?;
-        let text = span.text(source);
-        let name = Self::extract_name(&node, source, text);
+        let text = span.text(source)?;
 
         let mut children = Vec::new();
         let mut cursor = node.walk();
@@ -39,6 +38,7 @@ impl AstDecoder {
             }
         }
 
+        let name = Self::extract_name(&kind, &children, source, text);
         let metadata = Self::extract_metadata(&node, text);
 
         Some(AstNode {
@@ -83,29 +83,27 @@ impl AstDecoder {
     }
 
     /// Extract node name from various node types
-    fn extract_name(node: &Node, source: &str, text: Option<&str>) -> Option<String> {
-        let mut cursor = node.walk();
+    fn extract_name(kind: &str, children: &[AstNode], source: &str, text: &str) -> Option<String> {
         let mut type_child = None;
-        for child in node.children(&mut cursor) {
-            let kind = child.kind();
-            if matches!(kind, "identifier" | "type_identifier") {
-                return Self::decode_span(child)?.text(source).map(str::to_owned);
+        for child in children {
+            if matches!(child.kind.as_str(), "identifier" | "type_identifier") {
+                return child.span.text(source).map(str::to_owned);
             }
-            if type_child.is_none() && kind != "type" && kind.contains("type") {
+            if type_child.is_none() && child.kind != "type" && child.kind.contains("type") {
                 type_child = Some(child);
             }
         }
 
-        match node.kind() {
+        let name = match kind {
             "identifier" | "type_identifier" => text,
-            kind if kind.contains("string") => text.map(|s| s.trim_matches('"').trim_matches('\'')),
-            _ => Self::decode_span(type_child?)?.text(source),
-        }
-        .map(str::to_owned)
+            kind if kind.contains("string") => text.trim_matches('"').trim_matches('\''),
+            _ => type_child?.span.text(source)?,
+        };
+        Some(name.to_owned())
     }
 
     /// Extract language-specific metadata
-    fn extract_metadata(node: &Node, text: Option<&str>) -> HashMap<String, serde_json::Value> {
+    fn extract_metadata(node: &Node, text: &str) -> HashMap<String, serde_json::Value> {
         let mut metadata = HashMap::new();
 
         // Add basic node information
@@ -115,9 +113,7 @@ impl AstDecoder {
         metadata.insert("has_error".to_owned(), node.has_error().into());
 
         // Add source text for debugging
-        if let Some(text) = text {
-            metadata.insert("source_text".to_owned(), text.to_owned().into());
-        }
+        metadata.insert("source_text".to_owned(), text.into());
 
         // Language-specific metadata can be added here
         match node.kind() {

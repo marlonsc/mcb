@@ -303,14 +303,44 @@ fn test_ast_query_patterns_async_functions() {
     assert_eq!(query.severity, "info");
 }
 
-fn rust_ast(source: &str) -> TestResult<AstNode> {
+fn parse_tree(language: &tree_sitter::Language, source: &str) -> TestResult<tree_sitter::Tree> {
     let mut parser = tree_sitter::Parser::new();
-    parser.set_language(&tree_sitter_rust::LANGUAGE.into())?;
-    let tree = parser
-        .parse(source, None)
-        .ok_or("missing Rust syntax tree")?;
+    parser.set_language(language)?;
+    let tree = parser.parse(source, None).ok_or("missing syntax tree")?;
     assert!(!tree.root_node().has_error());
+    Ok(tree)
+}
+
+fn rust_ast(source: &str) -> TestResult<AstNode> {
+    let tree = parse_tree(&tree_sitter_rust::LANGUAGE.into(), source)?;
     AstDecoder::decode_tree(&tree, source).ok_or("invalid Rust syntax coordinates".into())
+}
+
+#[rstest]
+#[case("B(")]
+#[case("é)")]
+fn decoder_rejects_invalid_source_ranges(#[case] source: &str) -> TestResult {
+    let tree = parse_tree(&tree_sitter_python::LANGUAGE.into(), "B()")?;
+    assert!(AstDecoder::decode_tree(&tree, source).is_none());
+    Ok(())
+}
+
+#[rstest]
+fn python_call_sites_keep_identifier_offsets() -> TestResult {
+    let source =
+        "from lib import B\n\ndef A():\n    return B() + B()\n\ndef C():\n    return A()\n";
+    let tree = parse_tree(&tree_sitter_python::LANGUAGE.into(), source)?;
+    let ast = AstDecoder::decode_tree(&tree, source).ok_or("invalid Python coordinates")?;
+    let calls = AstQuery::new("python", "call", "Call", "info").execute(&ast);
+    assert_eq!(calls.len(), 3);
+    for (call, (name, offset)) in calls.iter().zip([("B", 39), ("B", 45), ("A", 70)]) {
+        let target = &call.node.children[0];
+        assert_eq!(target.kind, "identifier");
+        assert_eq!(target.span.text(source), Some(name));
+        assert_eq!(target.span.start.byte_offset, offset);
+        assert_eq!(target.span.end.byte_offset, offset + name.len());
+    }
+    Ok(())
 }
 
 #[rstest]
