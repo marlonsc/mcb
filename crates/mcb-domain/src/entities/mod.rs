@@ -15,6 +15,9 @@ pub use agent::{
 pub mod api_key;
 pub use api_key::ApiKey;
 
+/// Semantic occurrences and directed relationships.
+pub mod code;
+
 /// Core entity representing a semantically meaningful code segment
 pub mod code_chunk;
 pub use code_chunk::CodeChunk;
