@@ -49,7 +49,8 @@ def _run(verb: str, what: str | None) -> cli_p.Cli.CommandOutput:
             ("all", "lint", "unit", "integration", "doc", "golden", "test"),
         ),
         ("gitops", "__invalid__", "unsupported", ("all",)),
-        ("rust", "bad;rm", "invalid WHAT", ()),
+        ("rust", "bad;rm", "invalid WHAT", ("all", "lint")),
+        ("gitops", "   ", "invalid WHAT", ("all",)),
     ],
 )
 def test_rejects_invalid_selectors(
@@ -65,6 +66,7 @@ def test_rejects_invalid_selectors(
     combined = captured.out + captured.err
     assert status == USAGE_ERROR, combined
     assert marker in combined, combined
+    assert f"{verb} WHAT=<selector>" in combined, combined
     assert "GITOPS summary" not in combined, combined
     for selector in handlers:
         assert f"  {selector}" in combined, combined

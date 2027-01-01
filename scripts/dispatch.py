@@ -78,9 +78,10 @@ def _parse_request(argv: list[str], selector: str) -> tuple[str, str] | None:
     if not _NAME.fullmatch(verb):
         cli.print(f"ERROR: invalid verb {verb!r}", error=True)
         return None
-    what = selector.strip() or "all"
+    what = selector.strip() if selector else "all"
     if not _NAME.fullmatch(what):
-        cli.print(f"ERROR: invalid WHAT {what!r}", error=True)
+        _print_help(verb)
+        cli.print(f"ERROR: invalid WHAT {selector!r}", error=True)
         return None
     return verb, what
 
