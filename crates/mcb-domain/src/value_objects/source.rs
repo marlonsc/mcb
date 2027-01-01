@@ -1,13 +1,11 @@
 //! Coordinates in one UTF-8 source file.
 
-use std::num::NonZeroUsize;
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 struct Coordinates {
-    line: NonZeroUsize,
-    column: NonZeroUsize,
+    line: usize,
+    column: usize,
     byte_offset: usize,
 }
 
@@ -28,8 +26,8 @@ impl TryFrom<Coordinates> for Position {
 
     fn try_from(raw: Coordinates) -> Result<Self, Self::Error> {
         let position = Self {
-            line: raw.line.get(),
-            column: raw.column.get(),
+            line: raw.line,
+            column: raw.column,
             byte_offset: raw.byte_offset,
         };
         position.checked_after(Self::from_zero_based(0, 0, 0))
@@ -48,9 +46,8 @@ impl Position {
         let fits = if lines == 0 {
             self.column.checked_sub(start.column) == Some(bytes)
         } else {
-            bytes
-                .checked_sub(lines)
-                .is_some_and(|n| n >= self.column - 1)
+            let last_line = self.column.checked_sub(1).ok_or(error)?;
+            bytes.checked_sub(lines).is_some_and(|n| n >= last_line)
         };
         fits.then_some(self).ok_or(error)
     }
@@ -86,14 +83,24 @@ impl TryFrom<Bounds> for Span {
     type Error = &'static str;
 
     fn try_from(Bounds { start, end }: Bounds) -> Result<Self, Self::Error> {
-        Ok(Self {
-            start,
-            end: end.checked_after(start)?,
-        })
+        let range = Self { start, end };
+        range.validate()?;
+        Ok(range)
     }
 }
 
 impl Span {
+    /// Check source coordinates before accepting a native or stored occurrence.
+    ///
+    /// # Errors
+    /// Returns an error if the byte offsets cannot fit the given lines and columns.
+    pub fn validate(self) -> Result<(), &'static str> {
+        self.start
+            .checked_after(Position::from_zero_based(0, 0, 0))?;
+        self.end.checked_after(self.start)?;
+        Ok(())
+    }
+
     /// Borrow the original text, rejecting invalid offsets and split UTF-8 characters.
     #[must_use]
     pub fn text(self, source: &str) -> Option<&str> {
