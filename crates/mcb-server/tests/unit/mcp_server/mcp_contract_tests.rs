@@ -2,7 +2,6 @@
 //!
 //! These tests are the public API contract — if they break, MCP clients break.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
@@ -11,7 +10,9 @@ use mcb_server::tools::{ToolExecutionContext, ToolHandlers, route_tool_call};
 use rmcp::model::CallToolRequestParams;
 use rstest::rstest;
 
-use mcb_domain::utils::tests::http_mcp::{tools_call_request, tools_list_request};
+use mcb_domain::utils::tests::http_mcp::{
+    EXPECTED_TOOLS, assert_tool_catalog, tools_call_request, tools_list_request,
+};
 use mcb_utils::constants::headers::HEADER_WORKSPACE_ROOT;
 use mcb_utils::constants::protocol::{
     EXECUTION_FLOW_HYBRID, EXECUTION_FLOW_SERVER_HYBRID, EXECUTION_FLOW_STDIO_ONLY,
@@ -19,33 +20,6 @@ use mcb_utils::constants::protocol::{
 };
 
 use crate::utils::http_mcp::{McpTestContext, post_mcp_str};
-
-const EXPECTED_TOOLS: &[&str] = &[
-    "analyze_code",
-    "analyze_impact",
-    "clear_index",
-    "compare_branches",
-    "entity",
-    "get_memories",
-    "get_session",
-    "index_repo",
-    "index_status",
-    "inject_context",
-    "list_memories",
-    "list_repos",
-    "list_rules",
-    "list_sessions",
-    "log_delegation",
-    "log_tool_call",
-    "memory_timeline",
-    "project",
-    "search_code",
-    "search_memory",
-    "start_session",
-    "store_memory",
-    "summarize_session",
-    "validate_code",
-];
 
 async fn fetch_tool_list() -> Result<Vec<serde_json::Value>, Box<dyn std::error::Error>> {
     let ctx = McpTestContext::new().await?;
@@ -93,9 +67,9 @@ fn provenance_context(delegated: bool) -> ToolExecutionContext {
 
 #[rstest]
 #[tokio::test]
-async fn exactly_24_tools_registered() -> Result<(), Box<dyn std::error::Error>> {
+async fn tool_count_matches_contract() -> Result<(), Box<dyn std::error::Error>> {
     let tools = fetch_tool_list().await?;
-    assert_eq!(tools.len(), 24, "tool count contract changed");
+    assert_eq!(tools.len(), EXPECTED_TOOLS.len());
     Ok(())
 }
 
@@ -103,12 +77,11 @@ async fn exactly_24_tools_registered() -> Result<(), Box<dyn std::error::Error>>
 #[tokio::test]
 async fn tool_name_set_matches_contract() -> Result<(), Box<dyn std::error::Error>> {
     let tools = fetch_tool_list().await?;
-    let actual: BTreeSet<String> = tools
-        .iter()
-        .filter_map(|t| t.get("name").and_then(|v| v.as_str()).map(str::to_owned))
-        .collect();
-    let expected: BTreeSet<String> = EXPECTED_TOOLS.iter().map(|s| (*s).to_owned()).collect();
-    assert_eq!(actual, expected, "tool names contract changed");
+    assert_tool_catalog(
+        tools
+            .iter()
+            .map(|tool| tool["name"].as_str().expect("tool name")),
+    );
     Ok(())
 }
 

@@ -13,7 +13,7 @@
 use crate::mcp_commands::common::{
     STARTUP_TIMEOUT, call_tool, cleanup_temp_dbs, create_test_command,
 };
-use mcb_domain::utils::tests::http_mcp::initialize_request;
+use mcb_domain::utils::tests::http_mcp::{assert_tool_catalog, initialize_request};
 use mcb_domain::utils::tests::utils::TestResult;
 use rmcp::model::{ErrorCode, InitializeResult, JsonRpcResponse};
 use rmcp::service::{QuitReason, RunningService};
@@ -137,37 +137,7 @@ async fn test_stdio_response_is_valid_json() -> TestResult {
 async fn test_stdio_roundtrip_tools_list() -> TestResult {
     run_stdio_test(async |client| {
         let tools = client.list_all_tools().await?;
-        let expected_tools = [
-            "search_code",
-            "search_memory",
-            "index_repo",
-            "index_status",
-            "clear_index",
-            "store_memory",
-            "get_memories",
-            "list_memories",
-            "memory_timeline",
-            "inject_context",
-            "start_session",
-            "get_session",
-            "list_sessions",
-            "log_tool_call",
-            "log_delegation",
-            "validate_code",
-            "analyze_code",
-            "list_rules",
-            "list_repos",
-            "compare_branches",
-            "analyze_impact",
-            "project",
-            "entity",
-        ];
-        for expected_tool in expected_tools {
-            assert!(
-                tools.iter().any(|tool| tool.name == expected_tool),
-                "Missing {expected_tool} tool"
-            );
-        }
+        assert_tool_catalog(tools.iter().map(|tool| tool.name.as_ref()));
         let summary = tools
             .iter()
             .find(|tool| tool.name == "summarize_session")

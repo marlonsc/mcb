@@ -10,6 +10,48 @@ use crate::protocol::{McpRequest, McpResponse};
 use crate::utils::tests::utils::TestResult;
 use mcb_utils::constants::protocol::JSONRPC_VERSION;
 
+/// Public tool names, maintained independently of the server registry.
+pub const EXPECTED_TOOLS: &[&str] = &[
+    "analyze_code",
+    "analyze_impact",
+    "clear_index",
+    "compare_branches",
+    "entity",
+    "get_memories",
+    "get_session",
+    "index_repo",
+    "index_status",
+    "inject_context",
+    "list_memories",
+    "list_repos",
+    "list_rules",
+    "list_sessions",
+    "log_delegation",
+    "log_tool_call",
+    "memory_timeline",
+    "project",
+    "search_code",
+    "search_memory",
+    "start_session",
+    "store_memory",
+    "summarize_session",
+    "validate_code",
+];
+
+/// Compare the complete catalog without depending on transport ordering.
+///
+/// # Panics
+/// Panics if a name is duplicated, missing or unexpected.
+pub fn assert_tool_catalog<'a>(names: impl IntoIterator<Item = &'a str>) {
+    let mut actual: Vec<_> = names.into_iter().collect();
+    actual.sort_unstable();
+    assert!(
+        actual.is_sorted_by(|a, b| a < b),
+        "duplicate tool in {actual:?}"
+    );
+    assert_eq!(actual, EXPECTED_TOOLS, "tool names contract changed");
+}
+
 // ---------------------------------------------------------------------------
 // Header helpers
 // ---------------------------------------------------------------------------
