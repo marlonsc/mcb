@@ -7,6 +7,7 @@ use crate::utils::test_fixtures::create_test_mcp_server;
 use mcb_domain::utils::tests::mcp_assertions::extract_text;
 use mcb_domain::utils::tests::utils::TestResult;
 use mcb_server::args::{SessionAction, SessionArgs};
+use mcb_utils::constants::values::DEFAULT_ORG_ID;
 use rmcp::handler::server::wrapper::Parameters;
 use rstest::rstest;
 use serde_json::json;
@@ -264,8 +265,13 @@ async fn golden_session_get_nonexistent() -> TestResult {
 // Test 6: Create → Summarize → verify response
 // ---------------------------------------------------------------------------
 #[rstest]
+#[case::derived_default(None, Some("another-org"))]
+#[case::historical_literal(Some(DEFAULT_ORG_ID), None)]
 #[tokio::test]
-async fn golden_session_summary() -> TestResult {
+async fn golden_session_summary(
+    #[case] org: Option<&str>,
+    #[case] other_org: Option<&str>,
+) -> TestResult {
     let (server, _td) = create_test_mcp_server().await?;
 
     let created = create_session(&server).await;
@@ -274,6 +280,7 @@ async fn golden_session_summary() -> TestResult {
         .expect("created response must contain session_id");
 
     let mut summarize_args = base_args(SessionAction::Summarize);
+    summarize_args.org_id = org.map(str::to_owned);
     summarize_args.session_id = Some(mcb_domain::value_objects::ids::SessionId::from_string(
         session_id,
     ));
@@ -308,13 +315,14 @@ async fn golden_session_summary() -> TestResult {
         "action": "get", "resource": "session", "session_id": session_id
     }))?;
     let memory = server.memory_handler();
+    get.org_id = org.map(str::to_owned);
     let stored = memory.handle(Parameters(get.clone())).await?;
     assert_eq!(stored.is_error, Some(false), "{}", extract_text(&stored));
     let summary = result_json(&stored);
     assert_eq!(summary["session_id"], session_id);
     assert_eq!(summary["topics"], json!(["architecture", "testing"]));
 
-    get.org_id = Some("another-org".to_owned());
+    get.org_id = other_org.map(str::to_owned);
     let denied = memory.handle(Parameters(get)).await?;
     assert_eq!(denied.is_error, Some(true));
     assert_eq!(extract_text(&denied), "Session summary not found");
