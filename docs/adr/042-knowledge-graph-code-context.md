@@ -7,7 +7,7 @@
   - [1. Graph Structure: Multi-Graph with Multiple Edge Types](#1-graph-structure-multi-graph-with-multiple-edge-types)
   - [2. Extraction Strategy: tree-sitter-graph + Manual Walks](#2-extraction-strategy-tree-sitter-graph-manual-walks)
   - [2.5. SemanticExtractorProvider Port Trait](#25-semanticextractorprovider-port-trait)
-  - [3. Storage: petgraph DAG + slotmap Arena](#3-storage-petgraph-dag-slotmap-arena)
+  - [3. Storage and Persistence](#3-storage-and-persistence)
   - [4. Traversal API: Graph-Aware Context Reasoning](#4-traversal-api-graph-aware-context-reasoning)
 - [Integration with ADR-041, ADR-043, & ADR-044](#integration-with-adr-041-adr-043-adr-044)
 - [Incremental Updates (Optimization)](#incremental-updates-optimization)
@@ -38,7 +38,7 @@ Search uses this graph)
 
 ## Context
 
-ADR-041 defines a 5-layer context system. Layer 3 is the**Knowledge Graph** that models
+ADR-041 defines a 5-layer context system. Layer 3 is the **Knowledge Graph** that models
 code structure, relationships, and dependencies. This ADR specifies:
 
 > **v0.3.0 Migration Note:** This ADR describes v0.4.0-v0.5.0 future work. The current
@@ -46,12 +46,19 @@ code structure, relationships, and dependencies. This ADR specifies:
 
 1. What relationships to represent
 2. How to extract them efficiently (tree-sitter-graph)
-3. How to store them (petgraph DAG + slotmap)
+3. How to store them (petgraph and SQLite)
 4. How to query them (graph traversal for context reasoning)
 
 ## Decision
 
 ### 1. Graph Structure: Multi-Graph with Multiple Edge Types
+
+The `mcb-domain` entity `CodeGraph` owns one directed multigraph per graph
+revision. The graph stores each node once. Its index maps stable node IDs to
+internal positions for expected O(1) lookup.
+
+The enums illustrate selected graph variants and show locations for calls.
+The extraction port defines its own symbol and relationship kinds.
 
 ```rust
 pub struct CodeGraph {
@@ -59,6 +66,8 @@ pub struct CodeGraph {
     pub worktree_id: WorktreeId,
     graph: DiGraph<CodeNode, CodeEdge>,
     index: HashMap<NodeId, NodeIndex>,
+    timestamp: SystemTime,
+    file_hash: String,
 }
 
 pub enum CodeNode {
@@ -68,7 +77,7 @@ pub enum CodeNode {
 }
 
 pub enum CodeEdge {
-    Calls,
+    Calls { file: PathBuf, span: Span },
     Imports,
     Extends,
     Implements,
@@ -76,284 +85,116 @@ pub enum CodeEdge {
 }
 ```
 
-Rationale:
+Each `Calls` edge retains the source file and the callee reference's span
+(`relationship.target.span`) at the call site. Two calls from A to B on the
+same line produce parallel edges with distinct spans. Direct recursion produces
+a self-loop, and mutual recursion forms a cycle. Other relationships can
+connect the same nodes.
 
-- **Multiple edge types** enable different reasoning (calls vs data flows vs imports)
-- **Directed Graph** structure for relationship modeling
-- **Explicit Index** for fast node lookup by ID
-- **Simplified Node Types** focused on primary code entities
+Only algorithms that require a DAG derive an acyclic view. For example, collapse
+strongly connected components into single vertices for topological ordering.
+Keep the original nodes and edges intact for traversal and cycle detection.
 
 ### 2. Extraction Strategy: tree-sitter-graph + Manual Walks
 
-```rust
-pub trait SemanticExtractor: Send + Sync {
-    async fn extract_graph(
-        &self,
-        code: &str,
-        language: Language,
-    ) -> Result<CodeGraph>;
-}
+The proposed graph builder in `mcb-providers` consumes the injected extraction port
+below. It resolves symbols by ID, indexes their nodes and adds one typed edge
+per relationship. Never merge edges by endpoint pair.
 
-// Implementation via tree-sitter-graph
-pub struct TreeSitterGraphExtractor {
-    cache: Moka<String, Arc<CodeGraph>>,  // File hash → graph
-}
-
-impl SemanticExtractor for TreeSitterGraphExtractor {
-    async fn extract_graph(&self, code: &str, language: Language) -> Result<CodeGraph> {
-        // 1. Parse AST via tree-sitter
-        let tree = parser.parse(code, None)?;
-
-        // 2. Run tree-sitter-graph DSL to extract relationships
-        let query = load_query(language)?;  // Language-specific TSG rules
-        let mut extractor = QueryExtractor::new(&tree);
-        let edges = extractor.run_query(query)?;
-
-        // 3. Build petgraph DAG
-        let mut dag = petgraph::dag::Dag::new();
-        let mut node_map = HashMap::new();
-
-        // Add nodes (functions, structs, variables)
-        for (name, range) in &function_defs {
-            let id = dag.add_node(CodeNode {
-                name: name.clone(),
-                range: *range,
-                // ... other fields
-            });
-            node_map.insert(name.clone(), id);
-        }
-
-        // Add edges from tree-sitter-graph extraction
-        for (from, to, rel_type) in edges {
-            let from_id = node_map.get(from)?;
-            let to_id = node_map.get(to)?;
-            dag.add_edge(*from_id, *to_id, rel_type)?;
-        }
-
-        Ok(CodeGraph { dag, timestamp: SystemTime::now(), ... })
-    }
-}
-```
-
-Rationale:
-
-- **tree-sitter-graph** is a DSL for extracting semantic relationships (maintained by
-  GitHub)
-- **Caching** by file hash avoids re-extraction on identical files
-- **Incremental updates** on file change: re-extract changed file + 1-hop neighbors
-- **No expensive ML**: Pure AST analysis at <1ms per file
+Use Moka to cache extraction results by file hash within a language. Bind
+project, worktree and source locations when building the graph. Identical
+content in different files must retain distinct symbol identities.
 
 ### 2.5. SemanticExtractorProvider Port Trait
 
-The semantic extraction capability is exposed as a**port trait** for provider
-abstraction:
+Under this proposal, the composition root would inject an implementation of
+`mcb_domain::ports::SemanticExtractorProvider` into the graph builder.
+Both async methods take source text and a `SupportedLanguage` and return the
+domain `Result` (ADR-002, ADR-013).
 
-```rust
-// mcb-domain/src/ports/providers/semantic_extractor.rs
+- `extract_symbols` returns symbols with locations and metadata. The proposed
+  Tree-sitter provider would walk the AST for functions, structs, variables
+  and other definitions.
+- `extract_relationships` returns individual relationships. Language-specific
+  tree-sitter-graph rules and manual walks identify calls, imports, type
+  references and data flows.
 
-use async_trait::async_trait;
-use crate::entities::code::{Symbol, Relationship};
-use crate::errors::ContextError;
+The AST path requires no ML inference. The port allows custom rules or a future
+ML backend without changing the graph builder.
 
-/// Port trait for semantic code extraction.
-///
-/// Implementations extract symbols and relationships from source code.
-/// Registered via linkme distributed slice for compile-time discovery.
-#[async_trait]
-pub trait SemanticExtractorProvider: Send + Sync {
-    /// Extract symbols (functions, structs, variables, etc.) from code.
-    ///
-    /// # Arguments
-    /// * `content` - Source code text
-    /// * `language` - Programming language (e.g., "rust", "python", "typescript")
-    ///
-    /// # Returns
-    /// Vector of extracted symbols with locations and metadata
-    async fn extract_symbols(
-        &self,
-        content: &str,
-        language: &str,
-    ) -> Result<Vec<Symbol>, ContextError>;
+### 3. Storage and Persistence
 
-    /// Extract relationships (calls, imports, type refs, data flows) from code.
-    ///
-    /// # Arguments
-    /// * `content` - Source code text
-    /// * `language` - Programming language
-    ///
-    /// # Returns
-    /// Vector of relationships between symbols
-    async fn extract_relationships(
-        &self,
-        content: &str,
-        language: &str,
-    ) -> Result<Vec<Relationship>, ContextError>;
-}
-
-/// Provider registry for semantic extractors (linkme distributed slice)
-#[linkme::distributed_slice]
-pub static SEMANTIC_EXTRACTOR_PROVIDERS: [&'static dyn SemanticExtractorProvider] = [..];
-```
-
-**Implementation**: Tree-sitter-based implementation in
-`mcb-providers/src/context/tree_sitter_semantic_extractor.rs`:
-
-```rust
-// mcb-providers/src/context/tree_sitter_semantic_extractor.rs
-
-use mcb_domain::ports::providers::semantic_extractor::SemanticExtractorProvider;
-use async_trait::async_trait;
-
-pub struct TreeSitterSemanticExtractor {
-    // Parser cache, language configs, etc.
-}
-
-#[async_trait]
-impl SemanticExtractorProvider for TreeSitterSemanticExtractor {
-    async fn extract_symbols(
-        &self,
-        content: &str,
-        language: &str,
-    ) -> Result<Vec<Symbol>, ContextError> {
-        // 1. Parse AST via tree-sitter
-        // 2. Walk AST to extract function/struct/variable definitions
-        // 3. Return typed Symbol entities
-        unimplemented!("tree-sitter extraction")
-    }
-
-    async fn extract_relationships(
-        &self,
-        content: &str,
-        language: &str,
-    ) -> Result<Vec<Relationship>, ContextError> {
-        // 1. Parse AST via tree-sitter
-        // 2. Run tree-sitter-graph DSL to extract relationships
-        // 3. Return typed Relationship entities (calls, imports, type refs, etc.)
-        unimplemented!("tree-sitter-graph extraction")
-    }
-}
-
-// Register provider via linkme
-#[linkme::distributed_slice(SEMANTIC_EXTRACTOR_PROVIDERS)]
-static TREE_SITTER_EXTRACTOR: &dyn SemanticExtractorProvider = &TreeSitterSemanticExtractor::new();
-```
-
-Rationale:
-
-- **Port abstraction**: Enables multiple extraction backends (tree-sitter, custom rules,
-  ML-based in v0.5.0)
-- **Linkme registration**: Compile-time provider discovery, zero runtime overhead
-- **Async-first**: Aligns with MCB's async architecture (ADR-002)
-- **Clean Architecture**: Port trait in domain, implementation in providers (ADR-013)
-
-### 3. Storage: petgraph DAG + slotmap Arena
-
-```rust
-use petgraph::dag::Dag;
-use slotmap::SlotMap;
-
-// In-memory graph (serializable to JSON via serde)
-pub struct CodeGraph {
-    pub project_id: ProjectId,
-    pub worktree_id: WorktreeId,
-    dag: Dag<CodeNode, RelationshipType>,
-    node_arena: SlotMap<NodeId, CodeNode>,  // O(1) lookups
-    timestamp: SystemTime,
-    file_hash: String,
-}
-
-// Persistence: SQLite via JSON serialization
-pub struct SqliteGraphStore {
-    db: Connection,
-}
-
-impl GraphPersistence for SqliteGraphStore {
-    async fn save(&self, graph: &CodeGraph) -> Result<GraphId> {
-        let json = serde_json::to_string(graph)?;
-        let id = uuid::Uuid::new_v4().to_string();
-
-        self.db.execute(
-            "INSERT INTO code_graphs (id, graph_json, file_hash, timestamp) VALUES (?, ?, ?, ?)",
-            params![&id, &json, &graph.file_hash, &graph.timestamp],
-        )?;
-
-        Ok(GraphId(id))
-    }
-
-    async fn load(&self, id: &GraphId) -> Result<CodeGraph> {
-        let json: String = self.db.query_row(
-            "SELECT graph_json FROM code_graphs WHERE id = ?",
-            [&id.0],
-            |row| row.get(0),
-        )?;
-
-        Ok(serde_json::from_str(&json)?)
-    }
-}
-```
-
-Rationale:
-
-- **petgraph**: Mature, well-tested graph library with algorithms (DFS, shortest path,
-  etc.)
-- **slotmap**: Generational indices prevent use-after-free bugs
-- **JSON serialization**: Human-readable, easy debugging, Serde integration
-- **SQLite storage**: Persistent, queryable, no external service
+Assign each immutable graph revision one UUID (`GraphId`). The proposed
+`SqliteGraphStore` would implement `GraphPersistence` in `mcb-providers`.
+On `save`, serialize the graph with Serde to JSON and store it in SQLite's
+`code_graphs` table with that ID, file hash and timestamp. On `load`, retrieve
+the graph by ID and preserve node identities, edge multiplicity, cycles and
+project and worktree ownership. Keep the index consistent with node positions
+after loading or removing nodes. Internal positions never serve as public IDs.
 
 ### 4. Traversal API: Graph-Aware Context Reasoning
 
+Bind the `mcb-domain` port to one authorized
+[context snapshot](041-integrated-context-system-architecture.md#2-core-data-model).
+Resolve every `NodeId` within its project, worktree, scope and immutable graph
+revision. Return the same [`GraphId`](#3-storage-and-persistence) on every
+query against that revision. Reject unknown or out-of-scope inputs. Never
+traverse through hidden nodes or switch revisions during a query.
+
 ```rust
-pub trait ContextGraphTraversal: Send + Sync {
-    // Get all functions that call a specific function
-    async fn callers(&self, node_id: NodeId) -> Result<Vec<NodeId>>;
-
-    // Get all functions called by a specific function (1-hop)
-    async fn callees(&self, node_id: NodeId) -> Result<Vec<NodeId>>;
-
-    // Get all reachable code (transitive closure)
-    async fn reachable_from(&self, node_id: NodeId, max_depth: u32) -> Result<Vec<NodeId>>;
-
-    // Get minimal set of changes affecting a module (impact analysis)
-    async fn reverse_dependencies(&self, node_id: NodeId) -> Result<Vec<(NodeId, u32)>>;  // depth
-
-    // Get contextual code related to a query (for search expansion)
-    async fn related_code(&self, node_id: NodeId, radius: u32) -> Result<Vec<NodeId>>;
+pub struct Traversal<T> {
+    pub revision: GraphId,
+    pub value: T,
+    pub omissions: Vec<Omission>,
 }
 
-impl ContextGraphTraversal for PetgraphCodeGraph {
-    async fn callers(&self, node_id: NodeId) -> Result<Vec<NodeId>> {
-        // Use petgraph's incoming_edges iterator
-        Ok(self.dag.neighbors_directed(node_id, petgraph::Direction::Incoming)
-            .collect())
-    }
+pub struct Step {
+    pub from: NodeId,
+    pub to: NodeId,
+    pub edge: CodeEdge,
+}
 
-    async fn reachable_from(&self, node_id: NodeId, max_depth: u32) -> Result<Vec<NodeId>> {
-        // BFS with depth tracking
-        let mut visited = HashSet::new();
-        let mut queue = VecDeque::from([(node_id, 0)]);
-
-        while let Some((current, depth)) = queue.pop_front() {
-            if depth > max_depth || visited.contains(&current) {
-                continue;
-            }
-            visited.insert(current);
-
-            for neighbor in self.dag.neighbors(current) {
-                queue.push_back((neighbor, depth + 1));
-            }
-        }
-
-        Ok(visited.into_iter().collect())
-    }
+#[async_trait]
+pub trait ContextGraphTraversal: Send + Sync {
+    async fn callers(&self, node: NodeId) -> Result<Traversal<Vec<Step>>>;
+    async fn callees(&self, node: NodeId) -> Result<Traversal<Vec<Step>>>;
+    async fn dependencies(&self, node: NodeId) -> Result<Traversal<Vec<NodeId>>>;
+    async fn impact_analysis(&self, node: NodeId) -> Result<Traversal<Vec<(NodeId, u32)>>>;
+    async fn reachable_from(&self, node: NodeId, max_depth: u32) -> Result<Traversal<Vec<NodeId>>>;
+    async fn related_code(&self, seeds: &[NodeId], radius: u32) -> Result<Traversal<Vec<(NodeId, u32)>>>;
+    async fn traverse_path(&self, from: NodeId, to: NodeId) -> Result<Traversal<Option<Vec<Step>>>>;
+    async fn find_cycles(&self) -> Result<Traversal<Vec<Vec<Step>>>>;
 }
 ```
 
-Rationale:
+Each `Step` preserves the original edge direction and occurrence, including
+the file and span of every call in that revision. Report coverage relative to
+the requested scope and bounds. An empty `omissions` list means complete
+coverage. Each `Omission` identifies the affected input and reason, such as an
+unindexed file, unresolved reference or truncated search, without disclosing
+hidden content. Incomplete results cannot establish absence. Propagate query
+failures through the domain `Result`.
 
-- **Traversal enables reasoning**: Search queries can expand to related code
-- **Impact analysis**: Determine what breaks when a module changes
-- **Contextual expansion**: Find similar code patterns across codebase
-- **Depth limits** prevent explosion (< 100 results for depth 2-3)
+- `callers` and `callees` return incoming and outgoing `Calls` occurrences
+  respectively, including parallel calls and self-loops.
+- `dependencies` returns distinct direct dependencies. `impact_analysis`
+  follows the same relations in reverse and returns each affected node with
+  its shortest positive hop count. Start from incoming edges so a self-loop
+  returns the origin at distance one. Distance one selects all direct dependents.
+- `reachable_from` follows outgoing edges up to `max_depth`. `related_code`
+  explores both directions within `radius` of the nearest seed and returns
+  nodes with their distances. The hybrid search consumer (ADR-043) must
+  resolve search hits to authorized seed IDs before traversal and pass the
+  returned graph revision and omissions to the ranking stage.
+  Use breadth-first traversal with a visited set for distances and reachability.
+  Target fewer than 100 search results at depth 2–3.
+- `traverse_path` returns one simple directed path, an empty path for identical
+  endpoints or `None` if no path was found. `find_cycles` reports each simple
+  directed cycle once, including self-loops and mutual recursion. Rotations
+  describe the same cycle. Distinct parallel edges identify distinct cycles.
+  Bound both searches by configured limits on work and output, counting
+  every node and edge visit and each returned step. If a limit cuts the search
+  short, report it in `omissions` and return only complete paths or cycles.
 
 ## Integration with ADR-041, ADR-043, & ADR-044
 
@@ -377,41 +218,19 @@ ADR-044 (Lightweight Discovery Models):
 
 ## Incremental Updates (Optimization)
 
-```rust
-pub struct IncrementalGraphBuilder {
-    prev_graph: Arc<CodeGraph>,
-    changed_files: Vec<String>,
-}
-
-impl IncrementalGraphBuilder {
-    pub async fn build(&self) -> Result<CodeGraph> {
-        // 1. Extract graphs for changed files only
-        let changed_graphs = futures::join_all(
-            self.changed_files.iter()
-                .map(|f| extractor.extract_graph(f))
-        ).await?;
-
-        // 2. Identify affected nodes (1-hop from changed functions)
-        let affected_nodes = changed_graphs.iter()
-            .flat_map(|g| self.prev_graph.dag.neighbors(g.root_node))
-            .collect::<HashSet<_>>();
-
-        // 3. Recompute only affected subgraph
-        let mut new_graph = self.prev_graph.clone();
-        for node_id in affected_nodes {
-            new_graph.recompute_metrics(node_id)?;
-        }
-
-        Ok(new_graph)
-    }
-}
-```
+Start from the previous immutable graph. Extract changed files in parallel.
+Replace their affected nodes and edges in the new revision, update the index
+and recompute relationships and metrics for the changed nodes and their
+one-hop neighbors. Compare the result with a full rebuild, including calls
+removed from a pair of nodes that still share other edges.
 
 ## Testing
 
-- **Unit tests** (8): Node creation, edge addition, DAG cycle detection
+- **Unit tests** (8): Node indexing, parallel calls, self-loops and mutual recursion
 - **Extraction tests** (12): Tree-sitter-graph on 5+ languages, symbol accuracy
-- **Traversal tests** (10): Reachability, impact analysis, depth limits
+- **Traversal tests** (10): Call sites, dependencies, impact distances, bounded
+  reachability, search radius, paths, cycles, scope and revision isolation,
+  and incomplete coverage
 - **Incremental tests** (5): Delta computation, correctness vs full rebuild
 
 **Target**: 35+ tests, 90%+ coverage on graph logic
@@ -422,7 +241,7 @@ impl IncrementalGraphBuilder {
 - ✅ Support 14 languages (via tree-sitter-graph + manual rules)
 - ✅ Traversal algorithms complete in <100ms for 10k-node graphs
 - ✅ Incremental updates 10x faster than full rebuild
-- ✅ No circular dependencies in DAG (enforced at type level)
+- ✅ The derived view enforces acyclicity by type and preserves the original graph
 
 ## Architecture Corrections
 
@@ -431,15 +250,10 @@ impl IncrementalGraphBuilder {
 **Issue**: ADR-042 discussed semantic extraction but did not define the port trait
 interface.
 
-Resolution:
-
-- **Added**: `SemanticExtractorProvider` trait in
-  `mcb-domain/src/ports/providers/semantic_extractor.rs`
-- **Methods**: `extract_symbols()` and `extract_relationships()` for AST-based
-  extraction
-- **Registration**: Linkme distributed slice for compile-time provider discovery
-- **Implementation**: Tree-sitter-based extractor in
-  `mcb-providers/src/context/tree_sitter_semantic_extractor.rs`
+The [port proposal](#25-semanticextractorprovider-port-trait) places the trait
+in `mcb-domain/src/ports/providers/semantic_extractor.rs`. The original design
+proposed a Linkme distributed slice for compile-time discovery of a Tree-sitter
+provider in `mcb-providers/src/context/tree_sitter_semantic_extractor.rs`.
 
 **Rationale**: Port traits enable provider abstraction (ADR-013). Multiple extraction
 backends can be swapped without changing consumer code.

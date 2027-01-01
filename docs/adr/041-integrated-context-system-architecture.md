@@ -104,6 +104,10 @@ Rationale:
 
 ### 2. Core Data Model
 
+The domain defines `ContextSnapshot` here. Each snapshot belongs to one project
+and worktree. Its `scope` restricts access within that project. The graph must
+match both identifiers, and `scope.project_id` must identify the same project.
+
 ```rust
 // mcb-domain/src/entities/context.rs
 
@@ -157,16 +161,10 @@ pub trait ContextRepository: Send + Sync {
     async fn invalidate(&self, id: ContextId, reason: &str) -> Result<()>;
     async fn prune(&self, older_than: SystemTime) -> Result<u32>;  // Cleanup old snapshots
 }
-
-// ContextGraphTraversal trait (graph navigation and relationship queries)
-#[async_trait]
-pub trait ContextGraphTraversal: Send + Sync {
-    async fn find_dependencies(&self, node_id: &str) -> Result<Vec<GraphNode>>;
-    async fn find_dependents(&self, node_id: &str) -> Result<Vec<GraphNode>>;
-    async fn traverse_path(&self, from: &str, to: &str) -> Result<Vec<GraphEdge>>;
-    async fn find_cycles(&self) -> Result<Vec<Vec<GraphNode>>>;
-}
 ```
+
+[ADR-042 §4](042-knowledge-graph-code-context.md#4-traversal-api-graph-aware-context-reasoning)
+defines the `ContextGraphTraversal` domain port.
 
 **Note**: `ContextService` is NOT a port trait. It is a**concrete use case service**
 defined in `mcb-application/src/use_cases/context_service.rs` that composes all layers
@@ -198,8 +196,8 @@ Layer 2: Versioning (ADR-045)
 
 Layer 3: Knowledge Graph (ADR-042)
 
-- New: CodeGraph built via tree-sitter-graph + petgraph
-- Technology: petgraph DAG + daggy + slotmap
+- [ADR-042](042-knowledge-graph-code-context.md) defines the directed multigraph
+  and how providers build it from source code.
 
 Layer 4: Search (ADR-043)
 
@@ -217,7 +215,7 @@ Layer 5: Policies (ADR-046)
 mcb-domain/
 ├── ports/
 │   ├── context_repository.rs        [NEW] (ContextRepository trait)
-│   └── context_graph_traversal.rs   [NEW] (ContextGraphTraversal trait)
+│   └── infrastructure/graph.rs      [NEW] (ContextGraphTraversal trait)
 └── entities/
     └── context.rs                   [NEW] (ContextSnapshot, ContextFreshness, etc.)
 

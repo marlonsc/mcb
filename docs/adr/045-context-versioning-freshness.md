@@ -58,19 +58,10 @@ This ADR specifies versioning strategy and staleness propagation.
 
 ### 1. ContextSnapshot Entity Spec
 
-```rust
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ContextSnapshot {
-    pub id: ContextId,
-    pub timestamp: SystemTime,
-    pub graph: Arc<CodeGraph>,
-    pub memory_state: MemorySnapshot,  // Observations at this time
-    pub vcs_state: VcsSnapshot,        // Git state at this time
-    pub workflow_state: WorkflowState,
-    pub freshness: ContextFreshness,
-    pub version: u64,                  // Monotonic for versioning
-}
-```
+[ADR-041 §2](041-integrated-context-system-architecture.md#2-core-data-model)
+defines `ContextSnapshot`. Preserve `project_id`, `worktree_id` and `scope` through
+storage and archival. Restrict timeline queries to the authorized project,
+worktree and scope before selecting or comparing versions.
 
 ### 2. Immutable Snapshots with TTL
 
@@ -180,37 +171,18 @@ pub struct TimelineChange {
     pub duration: Duration,
 }
 
-impl TimelineQuery for VersionedContextStore {
-    async fn get_at(&self, timestamp: SystemTime) -> Result<ContextSnapshot> {
-        let versions = self.versions.read().await;
+```
 
-        // Binary search for closest snapshot before timestamp
-        let idx = versions.iter()
-            .position(|s| s.timestamp <= timestamp)
-            .ok_or(Error::NoSnapshotBefore)?;
+Bind `VersionedContextStore` to the authorized isolation boundary before any
+lookup. Search only its timestamp-ordered snapshots.
 
-        Ok(versions[idx].clone())
-    }
+- `get_at` uses binary search to select the latest snapshot at or before the
+  requested time. Return `Error::NoSnapshotBefore` if none qualifies.
+- `between` resolves both endpoints with `get_at` in the same boundary and
+  computes graph, memory and VCS deltas over the requested interval.
+- `closest` considers only snapshots within the supplied time margin.
 
-    async fn between(
-        &self,
-        start: SystemTime,
-        end: SystemTime,
-    ) -> Result<TimelineChange> {
-        let from = self.get_at(start).await?;
-        let to = self.get_at(end).await?;
-
-        TimelineChange {
-            from_snapshot: from.clone(),
-            to_snapshot: to.clone(),
-            graph_changes: GraphDelta::compute(&from.graph, &to.graph),
-            memory_changes: MemoryDelta::compute(&from.memory_state, &to.memory_state),
-            vcs_changes: VcsDelta::compute(&from.vcs_state, &to.vcs_state),
-            duration: end - start,
-        }
-    }
-}
-
+```rust
 // Example query:
 // "Get context as it was 2 minutes ago"
 let now = SystemTime::now();
@@ -305,31 +277,18 @@ search Result ranking and policy evaluation.
 
 ### Snapshot Lifecycle with Freshness
 
-```rust
-// When creating a snapshot:
-let snapshot = ContextSnapshot {
-    id: context_id,
-    timestamp: SystemTime::now(),
-    graph: Arc::new(code_graph),
-    memory_state: memory_snapshot,
-    vcs_state: vcs_snapshot,
-    workflow_state: workflow_state,
-    freshness: freshness_computer.compute(&signals).await?,  // From ADR-035 logic
-    version: monotonic_version,
-};
-
-// Freshness determines:
-// 1. Search result ranking (stale results demoted)
-// 2. Policy evaluation (some policies require Fresh context)
-// 3. Snapshot retention (StaleWithRisk snapshots archived sooner)
-```
+Capture the current time, workflow state, shared graph, memory and VCS state
+within the snapshot's isolation boundary. Record freshness at capture and assign
+a monotonically increasing version. Revalidate on staleness signals without
+mutating the snapshot. Demote stale search results, enforce policies that
+require fresh context and archive `StaleWithRisk` snapshots sooner.
 
 ## Testing
 
 - **Unit tests** (8): Snapshot creation, TTL GC, time-travel queries
 - **Immutability tests** (3): No accidental mutations, thread-safe
 - **Staleness tests** (7): Time-based, signal-based, composite
-- **Time-travel tests** (5): Correctness of historical queries
+- **Time-travel tests** (5): Historical accuracy and isolation across projects, worktrees and scopes
 - **Performance tests** (4): Snapshot creation <10ms, GC <100ms
 
 **Target**: 27+ tests, 85%+ coverage
