@@ -4090,6 +4090,7 @@ dependencies = [
  "linkme",
  "mcb-utils",
  "mockall",
+ "petgraph",
  "regex",
  "rmcp",
  "rstest",
