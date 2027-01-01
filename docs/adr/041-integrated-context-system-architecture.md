@@ -127,6 +127,23 @@ worktree only. `File` requires an exact match. `Crate` and `Module` require
 a prefix of whole path components, so `src/api` excludes `src/api_v2`.
 Reject links that leave the authorized selection even within the worktree.
 
+Before capture or restore, the adapter must obtain the revision's
+[source manifest](042-knowledge-graph-code-context.md#3-storage-and-persistence)
+from the authorized partition independently of the snapshot payload.
+Validate the revision, digest and every manifest path against the selection.
+For `File`, require the exact file. For `Crate` or `Module`, require at least
+one file under the selected path. A file without declarations still counts.
+An empty graph alone proves no membership. Reject missing or mismatched
+evidence before returning a snapshot.
+
+Only the private `SnapshotData` record accepts direct deserialization.
+Restore a snapshot through `ContextSnapshot::restore(input, source)`.
+The adapter verifies the revision digest and resolves links before supplying
+`SnapshotSource` with the independent origin, authorized scope and file
+manifest. The domain checks the decoded record against that evidence and
+recomputes its identity. The adapter remains responsible for authorization
+and observation checks before exposing the result.
+
 Each `ObservationId` in `memory_state` identifies an immutable observation
 captured with this snapshot. The adapter verifies each observation's
 `org_id` and `project_id` against the authorized organization and snapshot
@@ -144,24 +161,27 @@ no longer authorized, fail the restore without returning partial state.
 for the enclosed `CodeGraph`.
 
 ```rust
-// Logical fields of the read-only snapshot in entities/codebase/context_snapshot.rs
+// Proposed representation in crates/mcb-domain/src/entities/codebase/context_snapshot.rs
 
 #[serde_as]
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ContextSnapshot {
-    pub id: ContextId,
-    pub project_id: ProjectId,
-    pub worktree_id: WorktreeId,
-    pub timestamp: SystemTime,
-    pub workflow_state: WorkflowState,  // From ADR-034
-    pub freshness: ContextFreshness,    // From ADR-035
+struct SnapshotData {
+    id: ContextId,
+    project_id: ProjectId,
+    worktree_id: WorktreeId,
+    timestamp: SystemTime,
+    workflow_state: WorkflowState,  // From ADR-034
+    freshness: ContextFreshness,    // From ADR-035
     #[serde_as(as = "Arc<_>")]
-    pub graph: Arc<CodeGraph>,          // From ADR-042
-    pub memory_state: Vec<ObservationId>,
-    pub vcs_state: VcsSnapshot,         // Git state at this time
-    pub scope: ScopeFilter,
-    pub version: u64,                   // Monotonic for CAS operations
+    graph: Arc<CodeGraph>,          // From ADR-042
+    memory_state: Vec<ObservationId>,
+    vcs_state: VcsSnapshot,         // Git state at this time
+    scope: ScopeFilter,
+    version: u64,                   // Monotonic for CAS operations
 }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ContextSnapshot(SnapshotData);
 
 #[derive(Clone, Debug, Copy, Serialize, Deserialize)]
 pub enum ContextFreshness {
@@ -188,6 +208,18 @@ pub enum ScopeSelection {
 ```
 
 ### 3. Port Interfaces (mcb-domain/ports/)
+
+`Project.org_id` identifies the owning organization. Resolve the requested
+project through `ProjectCrudRepository::get_by_id` with the authenticated
+organization ID and project ID. Reject a missing project or a mismatch in
+either ID. Bind `ContextRepository` to that verified organization and project
+and the authorized worktree and scope before any snapshot operation.
+
+Use `(org_id, project_id, worktree_id, scope)` as the logical storage partition.
+Apply it to reads by ID, writes, lists, timeline queries, archival, restore,
+invalidation and pruning. Resolve snapshot and revision IDs only within that
+partition, never by global lookup followed by filtering. Reject writes outside
+the binding. Keep the binding even when the snapshot has no observations.
 
 ```rust
 // ContextRepository trait (source of truth for snapshots)

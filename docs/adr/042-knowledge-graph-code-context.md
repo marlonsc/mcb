@@ -156,7 +156,8 @@ node and edge weights. Derive `Deserialize` with `#[serde(try_from = "GraphData"
 so `TryFrom<GraphData>` validates the records and rebuilds the graph and index.
 Snapshots and standalone graph records use this same conversion.
 
-On `save`, use `origin.revision` as the key in SQLite's `code_graphs` table.
+Within the [authorized partition](041-integrated-context-system-architecture.md#3-port-interfaces-mcb-domainports),
+use `origin.revision` as the record key in SQLite's `code_graphs` table.
 Serde writes the five `GraphRevision` fields once at the JSON root alongside
 `nodes` and `edges`. There is no nested `origin` object. Persist every
 `CodeNode` with its `id: NodeId` in discovery order, including isolated nodes.
@@ -175,7 +176,8 @@ complete manifest and [link metadata required by ADR-041 §2](041-integrated-con
 to `origin.revision` outside `GraphData`. If any write fails, abort the
 entire transaction.
 
-On `load`, reconstruct one `GraphRevision` from the flattened fields.
+On `load`, retrieve the record and its separate manifest within that same
+partition. Reconstruct one `GraphRevision` from the flattened fields.
 Before exposing the graph, require `revision` to match both the requested ID
 and the row key, and `project_id` and `worktree_id` to match the authorized
 snapshot. Require `origin.timestamp == snapshot.timestamp` as specified in

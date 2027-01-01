@@ -145,8 +145,10 @@ impl StalenessComputer {
 
 ### 3. Time-Travel API: Get Context at Specific Timestamp
 
-Only a bound `VersionedContextStore` implements `TimelineQuery`. Its constructor
-checks the requested project, worktree and full scope against the caller's
+Only a `VersionedContextStore` bound to the
+[authorized organization and project](041-integrated-context-system-architecture.md#3-port-interfaces-mcb-domainports)
+implements `TimelineQuery`. Its constructor checks the requested project,
+worktree and full scope against the caller's
 authorization before opening the timeline. Reject mismatches before any lookup,
 including `scope.project_id != project_id` or `scope.worktree_id != worktree_id`.
 Require the authorized selection and `scope.selection` to have the same kind.
@@ -156,10 +158,9 @@ the resulting instance into the consumer for that authorization only.
 
 ```rust
 pub struct VersionedContextStore {
-    project_id: ProjectId,
-    worktree_id: WorktreeId,
-    scope: ScopeFilter,
-    // Storage details omitted.
+    // ADR-041 binds this repository to the authenticated organization
+    // verified against Project.org_id, plus the project, worktree and scope.
+    repository: Arc<dyn ContextRepository>,
 }
 
 /// All operations use the immutable boundary of this instance.
@@ -190,10 +191,10 @@ pub struct TimelineChange {
 
 ```
 
-Partition live and archived snapshots by the instance's project, worktree
-and scope before ordering or selecting by time. A shared backend must apply
-all three predicates before any limit or nearest-time comparison. A missing
-match stays missing even when another partition has an exact timestamp.
+Partition live and archived snapshots by the instance's organization,
+project, worktree and scope before ordering or selecting by time. A shared
+backend must apply all four predicates before any limit or nearest-time
+comparison. An exact timestamp in another partition cannot supply a match.
 
 When snapshots in the same partition share the selected timestamp, both
 `get_at` and `closest` choose the highest `version` across live and archived
