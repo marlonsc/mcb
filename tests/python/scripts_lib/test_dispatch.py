@@ -12,7 +12,6 @@ SPDX-License-Identifier: MIT
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
@@ -26,15 +25,10 @@ USAGE_ERROR = 2
 
 
 def _run(verb: str, what: str | None) -> cli_p.Cli.CommandOutput:
-    env = os.environ.copy()
-    if what is None:
-        env.pop("WHAT", None)
-    else:
-        env["WHAT"] = what
     return run_command(
         [str(ROOT / ".venv" / "bin" / "python"), str(DISPATCHER), verb],
         cwd=ROOT,
-        env=env,
+        env=None if what is None else {"WHAT": what},
     )
 
 
@@ -71,8 +65,14 @@ def test_rejects_invalid_selectors(
 
 @pytest.mark.slow
 @pytest.mark.parametrize("what", [None, "", "all"])
-def test_gitops_runs_the_all_handler(what: str | None) -> None:
+def test_gitops_runs_the_all_handler(
+    what: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Bare and explicit all requests must reach GitOps discovery."""
+    monkeypatch.setenv("WHAT", "__invalid__")
+    if what is None:
+        monkeypatch.delenv("WHAT", raising=False)
     result = _run("gitops", what)
     combined = result.stdout + result.stderr
     assert result.outcome.raw_return_code == 0, combined
