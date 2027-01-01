@@ -18,15 +18,15 @@ pub struct AstDecoder;
 impl AstDecoder {
     /// Convert Tree-sitter tree to unified `AstNode`
     #[must_use]
-    pub fn decode_tree(tree: &tree_sitter::Tree, source: &str) -> AstNode {
+    pub fn decode_tree(tree: &tree_sitter::Tree, source: &str) -> Option<AstNode> {
         Self::decode_node(tree.root_node(), source)
     }
 
     /// Convert Tree-sitter node to unified `AstNode`
     #[must_use]
-    pub fn decode_node(node: Node, source: &str) -> AstNode {
+    pub fn decode_node(node: Node, source: &str) -> Option<AstNode> {
         let kind = node.kind().to_owned();
-        let span = Self::decode_span(node);
+        let span = Self::decode_span(node)?;
         let text = span.text(source);
         let name = Self::extract_name(&node, source, text);
 
@@ -35,19 +35,19 @@ impl AstDecoder {
         for child in node.children(&mut cursor) {
             // Skip comment and whitespace nodes for cleaner AST
             if !Self::is_noise_node(&child) {
-                children.push(Self::decode_node(child, source));
+                children.push(Self::decode_node(child, source)?);
             }
         }
 
         let metadata = Self::extract_metadata(&node, text);
 
-        AstNode {
+        Some(AstNode {
             kind,
             name,
             span,
             children,
             metadata,
-        }
+        })
     }
 
     /// Check if node is noise (comments, whitespace, etc.)
@@ -73,13 +73,13 @@ impl AstDecoder {
     }
 
     /// Extract node span from Tree-sitter
-    fn decode_span(node: Node) -> Span {
+    fn decode_span(node: Node) -> Option<Span> {
         let position =
             |point: Point, offset| Position::from_zero_based(point.row, point.column, offset);
-        Span {
-            start: position(node.start_position(), node.start_byte()),
-            end: position(node.end_position(), node.end_byte()),
-        }
+        Some(Span {
+            start: position(node.start_position(), node.start_byte())?,
+            end: position(node.end_position(), node.end_byte())?,
+        })
     }
 
     /// Extract node name from various node types
@@ -89,7 +89,7 @@ impl AstDecoder {
         for child in node.children(&mut cursor) {
             let kind = child.kind();
             if matches!(kind, "identifier" | "type_identifier") {
-                return Self::decode_span(child).text(source).map(str::to_owned);
+                return Self::decode_span(child)?.text(source).map(str::to_owned);
             }
             if type_child.is_none() && kind != "type" && kind.contains("type") {
                 type_child = Some(child);
@@ -99,7 +99,7 @@ impl AstDecoder {
         match node.kind() {
             "identifier" | "type_identifier" => text,
             kind if kind.contains("string") => text.map(|s| s.trim_matches('"').trim_matches('\'')),
-            _ => type_child.and_then(|child| Self::decode_span(child).text(source)),
+            _ => Self::decode_span(type_child?)?.text(source),
         }
         .map(str::to_owned)
     }
