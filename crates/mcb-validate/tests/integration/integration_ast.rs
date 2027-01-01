@@ -310,7 +310,7 @@ fn rust_ast(source: &str) -> TestResult<AstNode> {
         .parse(source, None)
         .ok_or("missing Rust syntax tree")?;
     assert!(!tree.root_node().has_error());
-    Ok(AstDecoder::decode_tree(&tree, source))
+    AstDecoder::decode_tree(&tree, source).ok_or("invalid Rust syntax coordinates".into())
 }
 
 #[rstest]

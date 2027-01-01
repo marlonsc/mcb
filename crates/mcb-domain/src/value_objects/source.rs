@@ -30,11 +30,17 @@ impl TryFrom<Coordinates> for Position {
             column: raw.column,
             byte_offset: raw.byte_offset,
         };
-        position.checked_after(Self::from_zero_based(0, 0, 0))
+        position.checked_after(Self::ORIGIN)
     }
 }
 
 impl Position {
+    const ORIGIN: Self = Self {
+        line: 1,
+        column: 1,
+        byte_offset: 0,
+    };
+
     // Each intervening line break consumes at least one byte.
     fn checked_after(self, start: Self) -> Result<Self, &'static str> {
         let error = "inconsistent source coordinates";
@@ -53,12 +59,16 @@ impl Position {
     }
 
     /// Convert zero-based parser coordinates without changing the absolute offset.
+    /// Returns `None` when the one-based line or column would overflow.
     #[must_use]
-    pub const fn from_zero_based(row: usize, column: usize, byte_offset: usize) -> Self {
-        Self {
-            line: row + 1,
-            column: column + 1,
-            byte_offset,
+    pub const fn from_zero_based(row: usize, column: usize, byte_offset: usize) -> Option<Self> {
+        match (row.checked_add(1), column.checked_add(1)) {
+            (Some(line), Some(column)) => Some(Self {
+                line,
+                column,
+                byte_offset,
+            }),
+            _ => None,
         }
     }
 }
@@ -95,8 +105,7 @@ impl Span {
     /// # Errors
     /// Returns an error if the byte offsets cannot fit the given lines and columns.
     pub fn validate(self) -> Result<(), &'static str> {
-        self.start
-            .checked_after(Position::from_zero_based(0, 0, 0))?;
+        self.start.checked_after(Position::ORIGIN)?;
         self.end.checked_after(self.start)?;
         Ok(())
     }
