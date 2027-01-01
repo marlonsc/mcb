@@ -14,7 +14,6 @@ Infra:
         mcb-scripts:
           keep_root_files:
             # Agent/skill pointers (mirrors of AGENTS.md for other tools).
-            - CODEBUDDY.md
             - QODER.md
             - codex.md
             # Repository engineering conventions.
@@ -40,7 +39,6 @@ Infra:
             - systemd
             - osv-scanner.toml
             # Local operator tooling entrypoints and scratch outputs.
-            - opencode.jsonc
             - assets
             - experiments
             - reports
