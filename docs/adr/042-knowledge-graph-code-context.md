@@ -57,8 +57,11 @@ The `mcb-domain` entity `CodeGraph` owns one directed multigraph per graph
 revision. The graph stores each node once. Its index maps stable node IDs to
 internal positions for expected O(1) lookup.
 
-Reuse the extraction port's symbol and relationship kinds. Each occurrence
-records its source file and the span of the target reference.
+The proposed `SemanticExtractorProvider` returns `Relationship` values.
+Use `Relationship.kind` directly for `CodeEdge.kind`. The proposal places
+`RelationshipKind`, `Relationship` and `Symbol` in
+`crates/mcb-domain/src/entities/code.rs`. Each occurrence records its
+source file and the span of the target reference.
 
 ```rust
 pub struct GraphRevision {
@@ -133,13 +136,42 @@ ML backend without changing the graph builder.
 Assign each immutable graph revision one UUID (`GraphId`) at creation.
 `CodeGraph::origin()` exposes its `GraphRevision` by shared reference.
 The proposed `SqliteGraphStore` in `mcb-providers` implements `GraphPersistence`.
-On `save`, serialize `GraphData` with Serde to JSON. Flatten the origin fields
-into the record. Persist every `CodeNode` with its `id: NodeId` in discovery
-order, including isolated nodes. Store each edge as `(from, to, edge)` of type
-`(NodeId, NodeId, CodeEdge)` in insertion order.
-Use `origin.revision` as the key in SQLite's `code_graphs` table. On `load`,
-require the requested ID, row key and serialized `origin.revision` to match.
-Reject mismatches. Restore the original revision even for archived snapshots.
+
+```rust
+#[derive(Serialize, Deserialize)]
+pub struct GraphData<N = CodeNode, E = CodeEdge> {
+    #[serde(flatten)]
+    pub origin: GraphRevision,
+    pub nodes: Vec<N>,
+    pub edges: Vec<(NodeId, NodeId, E)>,
+}
+```
+
+On `save`, use `origin.revision` as the key in SQLite's `code_graphs` table.
+Serde writes the five `GraphRevision` fields once at the JSON root alongside
+`nodes` and `edges`. There is no nested `origin` object. Persist every
+`CodeNode` with its `id: NodeId` in discovery order, including isolated nodes.
+Store each edge as `(from, to, edge)` in insertion order. Omit the runtime
+graph and lookup index.
+
+`file_hash` is the deterministic aggregate digest of the revision's source
+manifest. Include each canonical worktree-relative path and its content
+digest from `FileHashService`, ordered by path. Cover uncommitted changes
+and files without declarations. A rename or content change affects the
+aggregate. Extraction order does not.
+
+For each save or archival operation, the adapter commits the revision,
+its complete source manifest and the [link metadata required by ADR-041 §2](041-integrated-context-system-architecture.md#2-core-data-model)
+in one transaction. Store both records outside `GraphData`, keyed by
+`origin.revision`. If any write fails, abort the entire transaction.
+
+On `load`, reconstruct one `GraphRevision` from the flattened fields.
+Before exposing the graph, require `revision` to match both the requested ID
+and the row key, and `project_id` and `worktree_id` to match the authorized
+snapshot. Check `timestamp` against the capture time and `file_hash` against
+the digest of the captured manifest. Verify each node and occurrence path
+against that manifest and the [snapshot scope](041-integrated-context-system-architecture.md#2-core-data-model).
+Reject missing evidence or mismatches. Apply the same checks to archives.
 
 An `EdgeId` is the zero-based ordinal of an occurrence in the revision's
 persisted edge list. Preserve insertion order on every round trip so identical

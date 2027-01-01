@@ -111,6 +111,19 @@ must equal both `scope.worktree_id` and `graph.origin().worktree_id`. Reject
 files outside `scope.selection`. The snapshot retains the graph revision through
 `graph.origin().revision`, including when restored from an archive.
 
+Before capture or restore, the storage adapter validates the selection and
+every source path against the authorized worktree root for that revision.
+Reject empty paths, absolute paths, drive prefixes and parent traversal.
+Resolve each component, including symlink chains, under that root. Reject
+unresolved links and any escape, including links to external files or
+directories. Use the verified target for access. For archives, resolve
+against the captured tree and its link metadata, never the live checkout.
+
+Pass canonical worktree-relative paths to the domain. `Project` covers this
+worktree only. `File` requires an exact match. `Crate` and `Module` require
+a prefix of whole path components, so `src/api` excludes `src/api_v2`.
+Reject links that leave the authorized selection even within the worktree.
+
 ```rust
 // Logical fields of the read-only snapshot in entities/codebase/context_snapshot.rs
 

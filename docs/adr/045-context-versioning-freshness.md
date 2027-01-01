@@ -149,7 +149,9 @@ Only a bound `VersionedContextStore` implements `TimelineQuery`. Its constructor
 checks the requested project, worktree and full scope against the caller's
 authorization before opening the timeline. Reject mismatches before any lookup,
 including `scope.project_id != project_id` or `scope.worktree_id != worktree_id`.
-Require the authorized selection to match `scope.selection` as well. Inject
+Compare the authorized selection with `scope.selection` using the
+[canonical paths in ADR-041 §2](041-integrated-context-system-architecture.md#2-core-data-model).
+Require the same selection kind and path before binding the instance. Inject
 the resulting instance into the consumer for that authorization only.
 
 ```rust
