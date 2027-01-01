@@ -55,6 +55,7 @@ fn positions_are_one_based(#[case] coordinate: &str) -> TestResult {
 #[case(Span { end: Position::from_zero_based(0, 0, 2), ..span(1, 2) })]
 #[case(Span { start: Position::from_zero_based(1, 0, 1), ..span(1, 2) })]
 fn reversed_spans_are_rejected(#[case] invalid: Span) -> TestResult {
+    assert!(invalid.validate().is_err());
     assert!(serde_json::from_value::<Span>(serde_json::to_value(invalid)?).is_err());
     Ok(())
 }
@@ -91,8 +92,17 @@ fn range_must_fit_line_breaks_and_final_column(
         end: Position::from_zero_based(row, column, offset),
     };
     let decoded = serde_json::from_value::<Span>(serde_json::to_value(range)?);
+    assert_eq!(range.validate().is_ok(), valid);
     assert_eq!(decoded.is_ok(), valid);
     Ok(())
+}
+
+#[rstest]
+fn native_ranges_reject_zero_columns_across_lines() {
+    let mut range = span(0, 2);
+    range.end = Position::from_zero_based(1, 0, 2);
+    range.end.column = 0;
+    assert!(range.validate().is_err());
 }
 
 #[rstest]
