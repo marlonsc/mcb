@@ -124,9 +124,11 @@ and vector store ports with the [traversal port](042-knowledge-graph-code-contex
 The response always carries the snapshot's graph revision and uses
 `Omission` from ADR-042.
 
-1. Bind the search to the requested selection in an authorized snapshot.
-   Reject a project ID, worktree ID or `ScopeSelection` that differs from the
-   authorized snapshot's binding before querying any provider.
+1. Use the verified organization and partition supplied with the injected
+   snapshot and provider binding. Before querying any provider, compare the
+   requested project, worktree and selection against `snapshot.project_id()`,
+   `snapshot.worktree_id()` and `snapshot.scope().selection`. Reject any mismatch
+   or disagreement with the authorized partition.
    Enforce `ScopeSelection` and canonical worktree-relative containment as
    defined in ADR-041. `Project` covers that worktree, `File` matches exactly,
    and `Crate` and `Module` match whole path components. Apply the same scope
@@ -146,16 +148,21 @@ The response always carries the snapshot's graph revision and uses
    For `Callers` and `Dependencies`, use the corresponding operations in ADR-042,
    following caller origins or dependency IDs up to the requested depth.
    Honor the traversal work and output bounds across the expansion.
-   For every `Traversal`, reject a revision different from the bound snapshot's
-   revision, preserve its omissions and use its value for ranking.
+   For every `Traversal`, reject a revision different from
+   `snapshot.graph().origin().revision`, preserve its omissions and use its
+   value for ranking.
    With no strategy or `GraphStrategy::None`, omit the graph signal and retain
    the bound revision.
    Resolve result nodes by authorized `NodeId` in the bound graph.
-4. Fuse ranked signals by `NodeId`. For each signal, add
+4. Fuse ranked signals by `NodeId`. Each node contributes once per signal at
+   its best rank. Keep occurrence records and provenance intact.
+   For each contribution, add
    `weight / (rrf_k + rank)` using its zero-based rank. Use weights 1.0 for BM25,
    0.8 for semantic and 0.6 for graph, with `rrf_k` typically 60.
    Preserve each signal's provenance and graph distance when measured.
-5. Apply the freshness floor and penalties from the authorized snapshot.
+5. Obtain the freshness for this snapshot through ADR-045's
+   `StalenessComputer::compute` with the snapshot's applicable signals.
+   Apply the freshness floor and penalties to that result.
    Use penalties 1.0 for fresh, 0.9 for acceptable, 0.7 for stale and 0.5 for
    stale with risk. Sort by final score and return at most `k` results.
    Preserve revision and omissions even for an empty result. A partial result
@@ -217,32 +224,21 @@ pub static FULL_TEXT_SEARCH_PROVIDERS: [&'static dyn FullTextSearchProvider] = [
 
 MCB v0.2.0 already has memory system with FTS5 + hybrid search. v0.4.0 extends this:
 
-```rust
-pub struct UnifiedSearchEngine {
-    hybrid_search: Arc<ContextSearchService>,     // Code graph search
-    memory_search: Arc<dyn MemorySearchProvider>, // Memory FTS + vector
-}
+`UnifiedSearchEngine::search_all` receives a typed `ContextSearchQuery` and uses
+the same authorized snapshot binding for both signals. It passes the query and
+snapshot to `ContextSearchService`. For memory it calls the injected
+`MemorySearcher::search_memories` with the verified organization ID, query text,
+project constraint in `MemoryFilter` and query limit. The memory adapter must
+restrict candidates to the observation records captured with that snapshot ID
+in the authorized organization, project, worktree and scope partition before
+scoring or applying the limit. Use the records already verified under ADR-041.
+For archived queries, search only the retained captured records. The live
+memory index with a project filter cannot serve the archived snapshot.
+Reject a provider binding that cannot enforce these restrictions.
 
-impl UnifiedSearchEngine {
-    pub async fn search_all(
-        &self,
-        query: &ContextSearchQuery,
-        context: &ContextSnapshot,
-    ) -> Result<UnifiedSearchResults> {
-        // Search both code AND memory
-        let code_results = self.hybrid_search.search(query, context).await?;
-        let memory_results = self.memory_search.search(&query.text).await?;
-        let hybrid_rank = Self::merge_rankings(&code_results.results, &memory_results)?;
-
-        // Merge and rank
-        Ok(UnifiedSearchResults {
-            code: code_results,
-            memory: memory_results,
-            hybrid_rank,
-        })
-    }
-}
-```
+Use `merge_rankings` to compute `hybrid_rank` from the authorized code and memory
+results. Return it with both signals, retaining the code result's revision
+and omissions.
 
 ## Architecture Corrections
 

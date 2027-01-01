@@ -150,9 +150,12 @@ manifest. The domain checks the decoded record against that evidence and
 recomputes its identity. The adapter remains responsible for authorization
 and observation checks before exposing the result.
 
-Consumers read the capture time through `snapshot.timestamp()` and borrow
-the captured VCS commit through `snapshot.commit_hash()`. Both accessors
-leave the underlying record private.
+Consumers use `snapshot.id()`, `snapshot.project_id()`,
+`snapshot.worktree_id()` and `snapshot.scope()` to identify the capture and
+its selection. They read the revision through
+`snapshot.graph().origin().revision`, the capture time through
+`snapshot.timestamp()` and the VCS commit through `snapshot.commit_hash()`.
+These accessors leave the underlying record private.
 
 Each `ObservationId` in `memory_state` identifies an immutable observation
 captured with this snapshot. The adapter verifies each observation's
