@@ -54,6 +54,7 @@ pub fn cleanup_temp_dbs() {
 
 pub struct McpTestClient {
     client: RunningService<RoleClient, ()>,
+    pub(super) db_path: PathBuf,
     _lock: crate::process_lock::ProcessLock,
 }
 
@@ -89,7 +90,7 @@ fn get_mcb_path() -> PathBuf {
 
 // --- Test command & client ---
 
-fn create_test_command() -> Command {
+fn create_test_command() -> (Command, PathBuf) {
     let mcb_path = get_mcb_path();
     let mut cmd = Command::new(mcb_path);
     let unique_db = std::env::temp_dir().join(format!(
@@ -112,7 +113,7 @@ fn create_test_command() -> Command {
     for key in ["RUST_TEST_THREADS", "THREADS", "SCOPE", "RELEASE"] {
         cmd.env_remove(key);
     }
-    cmd
+    (cmd, unique_db)
 }
 
 /// Create an MCP client connected to a fresh mcb process via stdio.
@@ -120,8 +121,8 @@ fn create_test_command() -> Command {
 /// Includes a timeout to prevent hanging if the server fails to start.
 pub async fn create_client() -> Result<McpTestClient, Box<dyn std::error::Error>> {
     let lock = crate::process_lock::ProcessLock::acquire()?;
-    let transport = TokioChildProcess::new(create_test_command())
-        .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+    let (command, db_path) = create_test_command();
+    let transport = TokioChildProcess::new(command)?;
     let client = timeout(STARTUP_TIMEOUT, ().serve(transport))
         .await
         .map_err(|_| {
@@ -133,6 +134,7 @@ pub async fn create_client() -> Result<McpTestClient, Box<dyn std::error::Error>
         .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
     Ok(McpTestClient {
         client,
+        db_path,
         _lock: lock,
     })
 }
@@ -143,7 +145,7 @@ pub async fn create_client() -> Result<McpTestClient, Box<dyn std::error::Error>
 /// doesn't exit on its own. Dropping the running service lets the rmcp transport
 /// clean up the child before the process lock is released.
 pub async fn shutdown_client(client: McpTestClient) {
-    let McpTestClient { client, _lock } = client;
+    let McpTestClient { client, _lock, .. } = client;
     let _ = timeout(Duration::from_secs(3), client.cancel()).await;
     cleanup_temp_dbs();
 }
