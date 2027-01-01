@@ -60,6 +60,42 @@ fn reversed_spans_are_rejected(#[case] invalid: Span) -> TestResult {
 }
 
 #[rstest]
+#[case(0, 6, 0)]
+#[case(0, 0, 1)]
+#[case(2, 0, 1)]
+#[case(1, 2, 2)]
+#[case(usize::MAX - 1, 3, usize::MAX)]
+fn impossible_positions_are_rejected(
+    #[case] row: usize,
+    #[case] column: usize,
+    #[case] offset: usize,
+) -> TestResult {
+    let raw = serde_json::to_value(Position::from_zero_based(row, column, offset))?;
+    assert!(serde_json::from_value::<Position>(raw).is_err());
+    Ok(())
+}
+
+#[rstest]
+#[case(2, 0, 5, false)]
+#[case(1, 2, 6, false)]
+#[case(2, 2, 8, true)]
+#[case(0, 4, 4, true)]
+fn range_must_fit_line_breaks_and_final_column(
+    #[case] row: usize,
+    #[case] column: usize,
+    #[case] offset: usize,
+    #[case] valid: bool,
+) -> TestResult {
+    let range = Span {
+        start: Position::from_zero_based(0, 4, 4),
+        end: Position::from_zero_based(row, column, offset),
+    };
+    let decoded = serde_json::from_value::<Span>(serde_json::to_value(range)?);
+    assert_eq!(decoded.is_ok(), valid);
+    Ok(())
+}
+
+#[rstest]
 fn same_line_calls_keep_distinct_byte_positions() -> TestResult {
     let function = |start, end| Symbol {
         kind: SymbolKind::Function,
