@@ -150,6 +150,12 @@ pub struct GraphData<N = CodeNode, E = CodeEdge> {
 }
 ```
 
+In `crates/mcb-domain/src/entities/codebase/code_graph.rs`, the proposed
+`impl Serialize for CodeGraph` serializes a `GraphData` view that borrows
+node and edge weights. Derive `Deserialize` with `#[serde(try_from = "GraphData")]`
+so `TryFrom<GraphData>` validates the records and rebuilds the graph and index.
+Snapshots and standalone graph records use this same conversion.
+
 On `save`, use `origin.revision` as the key in SQLite's `code_graphs` table.
 Serde writes the five `GraphRevision` fields once at the JSON root alongside
 `nodes` and `edges`. There is no nested `origin` object. Persist every

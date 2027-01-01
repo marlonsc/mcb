@@ -127,6 +127,22 @@ worktree only. `File` requires an exact match. `Crate` and `Module` require
 a prefix of whole path components, so `src/api` excludes `src/api_v2`.
 Reject links that leave the authorized selection even within the worktree.
 
+Each `ObservationId` in `memory_state` identifies an immutable observation
+captured with this snapshot. The adapter verifies each observation's
+`org_id` and `project_id` against the authorized organization and snapshot
+project. In the same transaction, save or archive the snapshot and its
+observation records in that organization's project, worktree and scope
+partition. Bind each record to the snapshot ID within that partition.
+
+On restore, validate every ID and its partition against the captured records.
+Never resolve historical IDs against live rows. Apply existing retention and
+deletion rules to captured records. If any record is missing, mismatched or
+no longer authorized, fail the restore without returning partial state.
+
+`Arc` shares the graph in memory. The snapshot uses the
+[graph serialization contract](042-knowledge-graph-code-context.md#3-storage-and-persistence)
+for the enclosed `CodeGraph`.
+
 ```rust
 // Logical fields of the read-only snapshot in entities/codebase/context_snapshot.rs
 
