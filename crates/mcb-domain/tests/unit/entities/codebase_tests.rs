@@ -574,6 +574,52 @@ mod context {
     }
 
     #[test]
+    fn repository_path_keeps_slashes_across_restore() -> mcb_domain::Result<()> {
+        let path = "src/api/lib.py";
+        let mut data = graph_data();
+        for node in &mut data.nodes {
+            node.file = path.into();
+        }
+        for (_, _, edge) in &mut data.edges {
+            edge.file = path.into();
+        }
+        let origin = data.origin.clone();
+        let scope = ScopeFilter {
+            project_id: origin.project_id,
+            worktree_id: origin.worktree_id,
+            selection: ScopeSelection::File(path.into()),
+        };
+        let files = manifest(path);
+        let source = SnapshotSource {
+            origin: &origin,
+            scope: &scope,
+            files: &files.files,
+        };
+        let graph = Arc::new(CodeGraph::try_from(data)?);
+        let encoded = serde_json::to_value(capture(&graph, source)?)?;
+        assert_eq!(encoded["graph"]["nodes"][0]["file"], path);
+        assert_eq!(encoded["graph"]["edges"][0][2]["file"], path);
+        ContextSnapshot::restore(encoded, source)?;
+        Ok(())
+    }
+
+    #[rstest]
+    #[case(r"src\api\lib.py")]
+    #[case("C:/src/lib.py")]
+    #[case("C:lib.py")]
+    #[case("/src/lib.py")]
+    #[case("src/../lib.py")]
+    #[case("src/./lib.py")]
+    #[case("src//lib.py")]
+    #[case("src/lib.py/")]
+    fn repository_path_rejects_aliases(#[case] path: &str) {
+        let mut data = graph_data();
+        data.nodes[1].file = path.into();
+        data.edges.clear();
+        assert!(CodeGraph::try_from(data).is_err());
+    }
+
+    #[test]
     fn invalid_graph_cannot_be_published() {
         let mut empty = graph_data();
         empty.origin.file_hash.clear();
@@ -581,12 +627,6 @@ mod context {
         let mut escape = graph_data();
         escape.nodes[0].file = "../other.py".into();
         assert!(CodeGraph::try_from(escape).is_err());
-        for alias in ["src/./lib.py", "src//lib.py", "src/lib.py/"] {
-            let mut data = graph_data();
-            data.nodes[1].file = alias.into();
-            data.edges.clear();
-            assert!(CodeGraph::try_from(data).is_err());
-        }
         let mut foreign = graph_data();
         foreign.edges[0].2.file = "lib.py/".into();
         assert!(CodeGraph::try_from(foreign).is_err());

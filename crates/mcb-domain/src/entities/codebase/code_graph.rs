@@ -1,7 +1,7 @@
 //! Immutable directed multigraph for one worktree revision.
 
 use std::collections::HashMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use petgraph::graph::{DiGraph, NodeIndex};
@@ -140,12 +140,13 @@ impl CodeGraph {
 }
 
 pub(super) fn validate_path(path: &Path) -> Result<()> {
-    if path.to_str().is_none_or(str::is_empty)
-        || path.components().collect::<PathBuf>().as_os_str() != path.as_os_str()
-        || !path
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
-    {
+    // Repository paths use slash separators even when the host uses backslashes.
+    let canonical = path.to_str().is_some_and(|raw| {
+        !raw.contains(['\\', '\0'])
+            && !matches!(raw.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic())
+            && raw.split('/').all(|part| !matches!(part, "" | "." | ".."))
+    });
+    if !canonical {
         return Err(Error::invalid_argument(format!(
             "invalid project path {path:?}"
         )));
