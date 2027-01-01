@@ -18,7 +18,6 @@ from pathlib import Path
 import pytest
 from flext_cli import p as cli_p
 
-from scripts import dispatch
 from tests.python.scripts_lib import run_command
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -58,13 +57,11 @@ def test_rejects_invalid_selectors(
     what: str,
     marker: str,
     handlers: tuple[str, ...],
-    capfd: pytest.CaptureFixture[str],
 ) -> None:
     """Reject invalid selectors without running a handler."""
-    status = dispatch.main([str(DISPATCHER), verb], what)
-    captured = capfd.readouterr()
-    combined = captured.out + captured.err
-    assert status == USAGE_ERROR, combined
+    result = _run(verb, what)
+    combined = result.stdout + result.stderr
+    assert result.outcome.raw_return_code == USAGE_ERROR, combined
     assert marker in combined, combined
     assert f"{verb} WHAT=<selector>" in combined, combined
     assert "GITOPS summary" not in combined, combined
