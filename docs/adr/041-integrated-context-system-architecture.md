@@ -156,6 +156,8 @@ its selection. They read the revision through
 `snapshot.graph().origin().revision`, the capture time through
 `snapshot.timestamp()` and the VCS commit through `snapshot.commit_hash()`.
 These accessors leave the underlying record private.
+The search implementation adds the freshness accessor required by
+[ADR-043](043-hybrid-search-discovery.md#3-implementation-rrf-fusion-algorithm).
 
 Each `ObservationId` in `memory_state` identifies an immutable observation
 captured with this snapshot. The adapter verifies each observation's

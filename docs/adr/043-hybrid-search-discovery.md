@@ -155,14 +155,18 @@ The response always carries the snapshot's graph revision and uses
    the bound revision.
    Resolve result nodes by authorized `NodeId` in the bound graph.
 4. Fuse ranked signals by `NodeId`. Each node contributes once per signal at
-   its best rank. Keep occurrence records and provenance intact.
+   its best rank. The ranked node list carries signal provenance. The caller
+   traversal retains each occurrence as a `Step` under ADR-042, including
+   repetitions. Node ranking neither returns nor deduplicates those steps.
    For each contribution, add
    `weight / (rrf_k + rank)` using its zero-based rank. Use weights 1.0 for BM25,
    0.8 for semantic and 0.6 for graph, with `rrf_k` typically 60.
    Preserve each signal's provenance and graph distance when measured.
-5. Obtain the freshness for this snapshot through ADR-045's
-   `StalenessComputer::compute` with the snapshot's applicable signals.
-   Apply the freshness floor and penalties to that result.
+5. For the search implementation, add the read-only
+   `ContextSnapshot::freshness(&self) -> ContextFreshness` accessor when wiring
+   this consumer. It returns the recorded field in the authorized snapshot.
+   Apply the freshness floor and penalties to that value without copying it
+   into the provider binding or recomputing it from current signals.
    Use penalties 1.0 for fresh, 0.9 for acceptable, 0.7 for stale and 0.5 for
    stale with risk. Sort by final score and return at most `k` results.
    Preserve revision and omissions even for an empty result. A partial result
@@ -226,15 +230,19 @@ MCB v0.2.0 already has memory system with FTS5 + hybrid search. v0.4.0 extends t
 
 `UnifiedSearchEngine::search_all` receives a typed `ContextSearchQuery` and uses
 the same authorized snapshot binding for both signals. It passes the query and
-snapshot to `ContextSearchService`. For memory it calls the injected
-`MemorySearcher::search_memories` with the verified organization ID, query text,
-project constraint in `MemoryFilter` and query limit. The memory adapter must
-restrict candidates to the observation records captured with that snapshot ID
-in the authorized organization, project, worktree and scope partition before
-scoring or applying the limit. Use the records already verified under ADR-041.
-For archived queries, search only the retained captured records. The live
-memory index with a project filter cannot serve the archived snapshot.
-Reject a provider binding that cannot enforce these restrictions.
+snapshot to `ContextSearchService`. Before injection, the composition root
+binds the `MemorySearcher` adapter to that snapshot ID and its verified
+organization, project, worktree and scope partition. The adapter uses the
+captured observation IDs and records verified by the storage adapter under
+ADR-041, subject to its retention and deletion rules. It admits only retained,
+authorized members of that captured set before scoring or applying the limit.
+A missing or deleted captured record invalidates restoration under ADR-041.
+
+The service calls `MemorySearcher::search_memories` through its existing
+arguments, using the verified organization ID, query text, project constraint
+in `MemoryFilter` and query limit. The snapshot binding does not travel in
+those arguments. Reject a provider binding that cannot enforce the captured
+set. For archives use that revision's captured records.
 
 Use `merge_rankings` to compute `hybrid_rank` from the authorized code and memory
 results. Return it with both signals, retaining the code result's revision
