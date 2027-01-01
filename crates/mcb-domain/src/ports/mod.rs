@@ -62,8 +62,8 @@ pub use providers::{
     HttpClientConfig, HttpClientProvider, HybridSearchProvider, HybridSearchResult,
     LanguageChunkingProvider, MetricLabels, MetricsError, MetricsProvider, MetricsProviderExt,
     MetricsResult, ProjectDetector, ProviderConfigManagerInterface, RegisteredRepository,
-    RepositoryRegistryProvider, RepositoryRegistrySnapshot, VcsProvider, VectorStoreAdmin,
-    VectorStoreBrowser, VectorStoreProvider,
+    RepositoryRegistryProvider, RepositoryRegistrySnapshot, SemanticExtractorProvider, VcsProvider,
+    VectorStoreAdmin, VectorStoreBrowser, VectorStoreProvider,
 };
 
 // --- Repositories ---

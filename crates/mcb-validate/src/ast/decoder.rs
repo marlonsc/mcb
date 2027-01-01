@@ -7,9 +7,10 @@
 
 use std::collections::HashMap;
 
-use tree_sitter::Node;
+use mcb_domain::value_objects::{Position, Span};
+use tree_sitter::{Node, Point};
 
-use super::{AstNode, Position, Span};
+use super::AstNode;
 
 /// Decoder for Tree-sitter AST to unified format
 pub struct AstDecoder;
@@ -25,8 +26,9 @@ impl AstDecoder {
     #[must_use]
     pub fn decode_node(node: Node, source: &str) -> AstNode {
         let kind = node.kind().to_owned();
-        let span = Self::decode_span(node, source);
-        let name = Self::extract_name(&node, source);
+        let span = Self::decode_span(node);
+        let text = span.text(source);
+        let name = Self::extract_name(&node, source, text);
 
         let mut children = Vec::new();
         let mut cursor = node.walk();
@@ -37,7 +39,7 @@ impl AstDecoder {
             }
         }
 
-        let metadata = Self::extract_metadata(&node, source);
+        let metadata = Self::extract_metadata(&node, text);
 
         AstNode {
             kind,
@@ -71,78 +73,39 @@ impl AstDecoder {
     }
 
     /// Extract node span from Tree-sitter
-    fn decode_span(node: Node, _source: &str) -> Span {
-        let start_byte = node.start_byte();
-        let end_byte = node.end_byte();
-        let start_pos = node.start_position();
-        let end_pos = node.end_position();
-
+    fn decode_span(node: Node) -> Span {
+        let position =
+            |point: Point, offset| Position::from_zero_based(point.row, point.column, offset);
         Span {
-            start: Position {
-                line: start_pos.row + 1, // 1-based indexing
-                column: start_pos.column + 1,
-                byte_offset: start_byte,
-            },
-            end: Position {
-                line: end_pos.row + 1,
-                column: end_pos.column + 1,
-                byte_offset: end_byte,
-            },
+            start: position(node.start_position(), node.start_byte()),
+            end: position(node.end_position(), node.end_byte()),
         }
     }
 
     /// Extract node name from various node types
-    fn extract_name(node: &Node, source: &str) -> Option<String> {
-        // Try different strategies to extract meaningful names
-        Self::extract_identifier_name(node, source)
-            .or_else(|| Self::extract_string_literal(node, source))
-            .or_else(|| Self::extract_type_name(node, source))
-    }
-
-    /// Extract identifier names (function names, variable names, etc.)
-    fn extract_identifier_name(node: &Node, source: &str) -> Option<String> {
-        // Look for identifier children
+    fn extract_name(node: &Node, source: &str, text: Option<&str>) -> Option<String> {
         let mut cursor = node.walk();
+        let mut type_child = None;
         for child in node.children(&mut cursor) {
-            if child.kind() == "identifier" || child.kind() == "type_identifier" {
-                let text = child.utf8_text(source.as_bytes()).ok()?;
-                return Some(text.to_owned());
+            let kind = child.kind();
+            if matches!(kind, "identifier" | "type_identifier") {
+                return Self::decode_span(child).text(source).map(str::to_owned);
+            }
+            if type_child.is_none() && kind != "type" && kind.contains("type") {
+                type_child = Some(child);
             }
         }
 
-        // If node itself is an identifier
-        if node.kind() == "identifier" || node.kind() == "type_identifier" {
-            node.utf8_text(source.as_bytes()).ok().map(str::to_owned)
-        } else {
-            None
+        match node.kind() {
+            "identifier" | "type_identifier" => text,
+            kind if kind.contains("string") => text.map(|s| s.trim_matches('"').trim_matches('\'')),
+            _ => type_child.and_then(|child| Self::decode_span(child).text(source)),
         }
-    }
-
-    /// Extract string literal content
-    fn extract_string_literal(node: &Node, source: &str) -> Option<String> {
-        if node.kind().contains("string") {
-            node.utf8_text(source.as_bytes()).ok().map(|s| {
-                // Remove quotes
-                s.trim_matches('"').trim_matches('\'').to_owned()
-            })
-        } else {
-            None
-        }
-    }
-
-    /// Extract type names
-    fn extract_type_name(node: &Node, source: &str) -> Option<String> {
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            if child.kind().contains("type") && child.kind() != "type" {
-                return child.utf8_text(source.as_bytes()).ok().map(str::to_owned);
-            }
-        }
-        None
+        .map(str::to_owned)
     }
 
     /// Extract language-specific metadata
-    fn extract_metadata(node: &Node, source: &str) -> HashMap<String, serde_json::Value> {
+    fn extract_metadata(node: &Node, text: Option<&str>) -> HashMap<String, serde_json::Value> {
         let mut metadata = HashMap::new();
 
         // Add basic node information
@@ -152,7 +115,7 @@ impl AstDecoder {
         metadata.insert("has_error".to_owned(), node.has_error().into());
 
         // Add source text for debugging
-        if let Ok(text) = node.utf8_text(source.as_bytes()) {
+        if let Some(text) = text {
             metadata.insert("source_text".to_owned(), text.to_owned().into());
         }
 
@@ -160,7 +123,7 @@ impl AstDecoder {
         match node.kind() {
             "function_item" | "function_definition" | "function_declaration" => {
                 metadata.insert("is_function".to_owned(), true.into());
-                Self::extract_function_metadata(node, source, &mut metadata);
+                Self::extract_function_metadata(node, &mut metadata);
             }
             "struct_item" | "class_definition" => {
                 metadata.insert("is_type".to_owned(), true.into());
@@ -174,11 +137,7 @@ impl AstDecoder {
     }
 
     /// Extract function-specific metadata
-    fn extract_function_metadata(
-        node: &Node,
-        _source: &str,
-        metadata: &mut HashMap<String, serde_json::Value>,
-    ) {
+    fn extract_function_metadata(node: &Node, metadata: &mut HashMap<String, serde_json::Value>) {
         // Count parameters
         let param_count = Self::count_function_parameters(node);
         metadata.insert("parameter_count".to_owned(), param_count.into());
