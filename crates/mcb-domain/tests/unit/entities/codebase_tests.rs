@@ -139,6 +139,7 @@ mod context {
         GraphRevision, ScopeFilter, ScopeSelection,
     };
     use mcb_domain::value_objects::{GraphId, NodeId, Position, ProjectId, Span, WorktreeId};
+    use rstest::rstest;
 
     fn span(offset: usize) -> Span {
         Span {
@@ -314,6 +315,32 @@ mod context {
             );
             assert!(snapshot.is_err());
         }
+        Ok(())
+    }
+
+    #[rstest]
+    #[case::reversed_node(true, true)]
+    #[case::zero_column_node(true, false)]
+    #[case::reversed_edge(false, true)]
+    #[case::zero_column_edge(false, false)]
+    fn invalid_span_is_rejected_before_publication(
+        #[case] declaration: bool,
+        #[case] reversed: bool,
+    ) -> mcb_domain::Result<()> {
+        let mut data = graph_data();
+        let location = if declaration {
+            &mut data.nodes[0].symbol.span
+        } else {
+            &mut data.edges[0].2.span
+        };
+        if reversed {
+            std::mem::swap(&mut location.start, &mut location.end);
+        } else {
+            location.start.column = 0;
+        }
+        let encoded = serde_json::to_value(&data)?;
+        assert!(serde_json::from_value::<CodeGraph>(encoded).is_err());
+        assert!(CodeGraph::try_from(data).is_err());
         Ok(())
     }
 

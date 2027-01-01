@@ -170,6 +170,10 @@ impl TryFrom<GraphData> for CodeGraph {
         };
         for node in data.nodes {
             validate_path(&node.file)?;
+            node.symbol
+                .span
+                .validate()
+                .map_err(Error::invalid_argument)?;
             let id = node.id;
             if id.inner().is_nil() || node.name.trim().is_empty() {
                 return Err(Error::invalid_argument("missing declaration identity"));
@@ -185,6 +189,7 @@ impl TryFrom<GraphData> for CodeGraph {
             }
         }
         for (from, to, edge) in data.edges {
+            edge.span.validate().map_err(Error::invalid_argument)?;
             let source = result.position(from)?;
             let target = result.position(to)?;
             if edge.file != result.graph[source].file {
