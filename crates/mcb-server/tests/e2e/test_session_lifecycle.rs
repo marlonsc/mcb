@@ -301,9 +301,22 @@ async fn golden_session_summary() -> TestResult {
     );
 
     let body = result_json(&summarize_res);
-    assert!(
-        body["summary_id"].as_str().is_some() || body["session_id"].as_str().is_some(),
-        "summarize response should contain summary_id or session_id: {body}"
-    );
+    assert!(body["summary_id"].is_string());
+    assert_eq!(body["session_id"], session_id);
+
+    let mut get = serde_json::from_value::<mcb_server::args::MemoryArgs>(json!({
+        "action": "get", "resource": "session", "session_id": session_id
+    }))?;
+    let memory = server.memory_handler();
+    let stored = memory.handle(Parameters(get.clone())).await?;
+    assert_eq!(stored.is_error, Some(false), "{}", extract_text(&stored));
+    let summary = result_json(&stored);
+    assert_eq!(summary["session_id"], session_id);
+    assert_eq!(summary["topics"], json!(["architecture", "testing"]));
+
+    get.org_id = Some("another-org".to_owned());
+    let denied = memory.handle(Parameters(get)).await?;
+    assert_eq!(denied.is_error, Some(true));
+    assert_eq!(extract_text(&denied), "Session summary not found");
     Ok(())
 }

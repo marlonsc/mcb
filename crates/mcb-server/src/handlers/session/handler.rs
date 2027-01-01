@@ -12,8 +12,9 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
 use validator::Validate;
 
-use super::{create, get, list, summarize, update};
+use super::{create, get, list, update};
 use crate::args::{SessionAction, SessionArgs};
+use crate::handlers::memory::summarize_session;
 
 /// Handler for agent session MCP tool operations.
 ///
@@ -48,7 +49,7 @@ impl SessionHandler {
             SessionAction::Update => update::update_session(&self.agent_service, &args).await,
             SessionAction::List => list::list_sessions(&self.agent_service, &args).await,
             SessionAction::Summarize => {
-                summarize::summarize_session(&self.memory_service, &args).await
+                summarize_session(self.memory_service.as_ref(), &args).await
             }
         }
     }

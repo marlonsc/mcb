@@ -15,3 +15,4 @@ mod quality_gate;
 mod session;
 
 pub use handler::MemoryHandler;
+pub(super) use session::summarize_session;
