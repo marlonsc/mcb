@@ -2,26 +2,59 @@
 
 use std::num::NonZeroUsize;
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
-fn one_based<'de, D: Deserializer<'de>>(input: D) -> Result<usize, D::Error> {
-    NonZeroUsize::deserialize(input).map(NonZeroUsize::get)
+#[derive(Deserialize)]
+struct Coordinates {
+    line: NonZeroUsize,
+    column: NonZeroUsize,
+    byte_offset: usize,
 }
 
 /// Position in source code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Coordinates")]
 pub struct Position {
     /// One-based line number.
-    #[serde(deserialize_with = "one_based")]
     pub line: usize,
     /// One-based byte column.
-    #[serde(deserialize_with = "one_based")]
     pub column: usize,
     /// Zero-based absolute byte offset.
     pub byte_offset: usize,
 }
 
+impl TryFrom<Coordinates> for Position {
+    type Error = &'static str;
+
+    fn try_from(raw: Coordinates) -> Result<Self, Self::Error> {
+        let position = Self {
+            line: raw.line.get(),
+            column: raw.column.get(),
+            byte_offset: raw.byte_offset,
+        };
+        position.checked_after(Self::from_zero_based(0, 0, 0))
+    }
+}
+
 impl Position {
+    // Each intervening line break consumes at least one byte.
+    fn checked_after(self, start: Self) -> Result<Self, &'static str> {
+        let error = "inconsistent source coordinates";
+        let bytes = self
+            .byte_offset
+            .checked_sub(start.byte_offset)
+            .ok_or(error)?;
+        let lines = self.line.checked_sub(start.line).ok_or(error)?;
+        let fits = if lines == 0 {
+            self.column.checked_sub(start.column) == Some(bytes)
+        } else {
+            bytes
+                .checked_sub(lines)
+                .is_some_and(|n| n >= self.column - 1)
+        };
+        fits.then_some(self).ok_or(error)
+    }
+
     /// Convert zero-based parser coordinates without changing the absolute offset.
     #[must_use]
     pub const fn from_zero_based(row: usize, column: usize, byte_offset: usize) -> Self {
@@ -53,16 +86,10 @@ impl TryFrom<Bounds> for Span {
     type Error = &'static str;
 
     fn try_from(Bounds { start, end }: Bounds) -> Result<Self, Self::Error> {
-        let ordered = if start.line == end.line {
-            end.column.checked_sub(start.column) == end.byte_offset.checked_sub(start.byte_offset)
-                && start.column <= end.column
-        } else {
-            start.line < end.line && start.byte_offset < end.byte_offset
-        };
-        if !ordered {
-            return Err("inconsistent source coordinates");
-        }
-        Ok(Self { start, end })
+        Ok(Self {
+            start,
+            end: end.checked_after(start)?,
+        })
     }
 }
 
