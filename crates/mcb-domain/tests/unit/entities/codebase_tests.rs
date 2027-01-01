@@ -142,9 +142,13 @@ mod context {
     use rstest::rstest;
 
     fn manifest(path: &str) -> super::CodebaseSnapshot {
+        manifest_with_size(path, super::default_file().size)
+    }
+
+    fn manifest_with_size(path: &str, size: u64) -> super::CodebaseSnapshot {
         let file = super::FileSnapshot {
             path: path.into(),
-            size: 0,
+            size,
             ..super::default_file()
         };
         super::CodebaseSnapshot {
@@ -153,7 +157,7 @@ mod context {
             collection: "workspace".into(),
             files: [(path.into(), file)].into(),
             total_files: 1,
-            total_size: 0,
+            total_size: size,
         }
     }
 
@@ -364,7 +368,7 @@ mod context {
             worktree_id: origin.worktree_id,
             selection,
         };
-        let files = manifest("src/api/empty.py");
+        let files = manifest_with_size("src/api/empty.py", 0);
         let source = SnapshotSource {
             scope: &scope,
             origin: &origin,
@@ -383,13 +387,60 @@ mod context {
             project
         );
         if !project {
-            let sibling = manifest("src/api_v2/empty.py");
+            let sibling = manifest_with_size("src/api_v2/empty.py", 0);
             let outside = SnapshotSource {
                 files: &sibling.files,
                 ..source
             };
             assert!(capture(&graph, outside).is_err());
             assert!(ContextSnapshot::restore(json, outside).is_err());
+        }
+        Ok(())
+    }
+
+    #[rstest]
+    #[case::declaration_capture(true, false)]
+    #[case::declaration_restore(true, true)]
+    #[case::occurrence_capture(false, false)]
+    #[case::occurrence_restore(false, true)]
+    fn manifest_bounds_exclusive_span_end(
+        #[case] declaration: bool,
+        #[case] restore: bool,
+    ) -> mcb_domain::Result<()> {
+        let mut data = graph_data();
+        let last = if declaration {
+            data.edges.clear();
+            data.nodes[1].symbol.span
+        } else {
+            data.edges[3].2.span
+        };
+        let size = last.end.byte_offset as u64;
+        let origin = data.origin.clone();
+        let scope = ScopeFilter {
+            project_id: origin.project_id,
+            worktree_id: origin.worktree_id,
+            selection: ScopeSelection::File("lib.py".into()),
+        };
+        let graph = Arc::new(CodeGraph::try_from(data)?);
+        let exact = manifest_with_size("lib.py", size);
+        let source = SnapshotSource {
+            origin: &origin,
+            scope: &scope,
+            files: &exact.files,
+        };
+        let json = serde_json::to_value(capture(&graph, source)?)?;
+        ContextSnapshot::restore(json.clone(), source)?;
+        for shorter in [size - 1, 0] {
+            let truncated = manifest_with_size("lib.py", shorter);
+            let invalid = SnapshotSource {
+                files: &truncated.files,
+                ..source
+            };
+            if restore {
+                assert!(ContextSnapshot::restore(json.clone(), invalid).is_err());
+            } else {
+                assert!(capture(&graph, invalid).is_err());
+            }
         }
         Ok(())
     }
@@ -407,6 +458,7 @@ mod context {
         let other = manifest("src/b.py");
         full.files.extend(other.files.clone());
         full.total_files = full.files.len();
+        full.total_size += other.total_size;
         let source = SnapshotSource {
             origin: &origin,
             scope: &scope,

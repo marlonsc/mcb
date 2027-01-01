@@ -102,13 +102,17 @@ impl SnapshotSource<'_> {
         if !represented {
             return Err(Error::invalid_argument("missing scope evidence"));
         }
-        if !graph.files().all(|path| {
-            selection.contains(path)
-                && path
-                    .to_str()
-                    .is_some_and(|key| self.files.contains_key(key))
-        }) {
-            return Err(Error::invalid_argument("graph file outside manifest scope"));
+        for (path, span) in graph.source_spans() {
+            let file = path
+                .to_str()
+                .filter(|_| selection.contains(path))
+                .and_then(|key| self.files.get(key))
+                .ok_or_else(|| Error::invalid_argument("graph file outside manifest scope"))?;
+            if span.end.byte_offset as u64 > file.size {
+                return Err(Error::invalid_argument(format!(
+                    "source span exceeds the captured size of {path:?}"
+                )));
+            }
         }
         Ok(())
     }

@@ -100,8 +100,16 @@ impl CodeGraph {
         &self.origin
     }
 
-    pub(super) fn files(&self) -> impl Iterator<Item = &Path> {
-        self.graph.node_weights().map(|node| node.file.as_path())
+    pub(super) fn source_spans(&self) -> impl Iterator<Item = (&Path, Span)> {
+        let declarations = self
+            .graph
+            .node_weights()
+            .map(|node| (node.file.as_path(), node.symbol.span));
+        let occurrences = self
+            .graph
+            .edge_weights()
+            .map(|edge| (edge.file.as_path(), edge.span));
+        declarations.chain(occurrences)
     }
 
     fn position(&self, id: NodeId) -> Result<NodeIndex> {
