@@ -105,11 +105,14 @@ Rationale:
 ### 2. Core Data Model
 
 The domain defines `ContextSnapshot` here. Each snapshot belongs to one project
-and worktree. Its `scope` restricts access within that project. The graph must
-match both identifiers, and `scope.project_id` must identify the same project.
+and worktree. At capture and restore, require the snapshot's `project_id` to
+equal both `scope.project_id` and `graph.origin().project_id`. Its `worktree_id`
+must equal both `scope.worktree_id` and `graph.origin().worktree_id`. Reject
+files outside `scope.selection`. The snapshot retains the graph revision through
+`graph.origin().revision`, including when restored from an archive.
 
 ```rust
-// mcb-domain/src/entities/context.rs
+// Logical fields of the read-only snapshot in entities/codebase/context_snapshot.rs
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ContextSnapshot {
@@ -122,7 +125,7 @@ pub struct ContextSnapshot {
     pub graph: Arc<CodeGraph>,          // From ADR-042
     pub memory_state: MemorySnapshot,   // Observations at this time
     pub vcs_state: VcsSnapshot,         // Git state at this time
-    pub scope: ScopeFilter,             // Task/project/crate level
+    pub scope: ScopeFilter,
     pub version: u64,                   // Monotonic for CAS operations
 }
 
@@ -134,12 +137,19 @@ pub enum ContextFreshness {
     StaleWithRisk,     // Uncommitted changes or git hook stale
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopeFilter {
-    pub project_id: String,
-    pub crate_path: Option<String>,
-    pub module_path: Option<String>,
-    pub file_path: Option<String>,
+    pub project_id: ProjectId,
+    pub worktree_id: WorktreeId,
+    pub selection: ScopeSelection,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ScopeSelection {
+    Project,
+    Crate(PathBuf),
+    Module(PathBuf),
+    File(PathBuf),
 }
 ```
 
@@ -164,7 +174,9 @@ pub trait ContextRepository: Send + Sync {
 ```
 
 [ADR-042 §4](042-knowledge-graph-code-context.md#4-traversal-api-graph-aware-context-reasoning)
-defines the `ContextGraphTraversal` domain port.
+defines the `ContextGraphTraversal` domain port. This infrastructure port
+navigates the graph of one authorized snapshot. The separate extraction
+provider builds the inputs for that graph.
 
 **Note**: `ContextService` is NOT a port trait. It is a**concrete use case service**
 defined in `mcb-application/src/use_cases/context_service.rs` that composes all layers
@@ -217,7 +229,7 @@ mcb-domain/
 │   ├── context_repository.rs        [NEW] (ContextRepository trait)
 │   └── infrastructure/graph.rs      [NEW] (ContextGraphTraversal trait)
 └── entities/
-    └── context.rs                   [NEW] (ContextSnapshot, ContextFreshness, etc.)
+    └── codebase/context_snapshot.rs [NEW] (ContextSnapshot, ContextFreshness, etc.)
 
 mcb-application/
 ├── use_cases/

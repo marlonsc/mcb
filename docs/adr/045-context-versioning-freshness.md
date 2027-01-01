@@ -145,7 +145,22 @@ impl StalenessComputer {
 
 ### 3. Time-Travel API: Get Context at Specific Timestamp
 
+Only a bound `VersionedContextStore` implements `TimelineQuery`. Its constructor
+checks the requested project, worktree and full scope against the caller's
+authorization before opening the timeline. Reject mismatches before any lookup,
+including `scope.project_id != project_id` or `scope.worktree_id != worktree_id`.
+Require the authorized selection to match `scope.selection` as well. Inject
+the resulting instance into the consumer for that authorization only.
+
 ```rust
+pub struct VersionedContextStore {
+    project_id: ProjectId,
+    worktree_id: WorktreeId,
+    scope: ScopeFilter,
+    // Storage details omitted.
+}
+
+/// All operations use the immutable boundary of this instance.
 #[async_trait]
 pub trait TimelineQuery: Send + Sync {
     // Get context snapshot created at or before given timestamp
@@ -173,8 +188,10 @@ pub struct TimelineChange {
 
 ```
 
-Bind `VersionedContextStore` to the authorized isolation boundary before any
-lookup. Search only its timestamp-ordered snapshots.
+Partition live and archived snapshots by the instance's project, worktree
+and scope before ordering or selecting by time. A shared backend must apply
+all three predicates before any limit or nearest-time comparison. A missing
+match stays missing even when another partition has an exact timestamp.
 
 - `get_at` uses binary search to select the latest snapshot at or before the
   requested time. Return `Error::NoSnapshotBefore` if none qualifies.
@@ -183,7 +200,7 @@ lookup. Search only its timestamp-ordered snapshots.
 - `closest` considers only snapshots within the supplied time margin.
 
 ```rust
-// Example query:
+// store: &dyn TimelineQuery, injected for the authorized partition.
 // "Get context as it was 2 minutes ago"
 let now = SystemTime::now();
 let two_min_ago = now - Duration::from_secs(120);

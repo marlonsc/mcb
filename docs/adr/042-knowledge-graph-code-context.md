@@ -57,31 +57,37 @@ The `mcb-domain` entity `CodeGraph` owns one directed multigraph per graph
 revision. The graph stores each node once. Its index maps stable node IDs to
 internal positions for expected O(1) lookup.
 
-The enums illustrate selected graph variants and show locations for calls.
-The extraction port defines its own symbol and relationship kinds.
+Reuse the extraction port's symbol and relationship kinds. Each occurrence
+records its source file and the span of the target reference.
 
 ```rust
-pub struct CodeGraph {
+pub struct GraphRevision {
+    pub revision: GraphId,
     pub project_id: ProjectId,
     pub worktree_id: WorktreeId,
+    pub timestamp: SystemTime,
+    pub file_hash: String,
+}
+
+pub struct CodeGraph {
+    origin: GraphRevision,
     graph: DiGraph<CodeNode, CodeEdge>,
     index: HashMap<NodeId, NodeIndex>,
-    timestamp: SystemTime,
-    file_hash: String,
 }
 
-pub enum CodeNode {
-    Function { name: String, file: PathBuf, line: u32 },
-    Class { name: String, file: PathBuf, line: u32 },
-    Module { name: String, path: PathBuf },
+pub struct EdgeId(usize);
+
+pub struct CodeNode {
+    pub id: NodeId,
+    pub file: PathBuf,
+    pub name: String,
+    pub symbol: Symbol,
 }
 
-pub enum CodeEdge {
-    Calls { file: PathBuf, span: Span },
-    Imports,
-    Extends,
-    Implements,
-    Contains,
+pub struct CodeEdge {
+    pub kind: RelationshipKind,
+    pub file: PathBuf,
+    pub span: Span,
 }
 ```
 
@@ -124,21 +130,33 @@ ML backend without changing the graph builder.
 
 ### 3. Storage and Persistence
 
-Assign each immutable graph revision one UUID (`GraphId`). The proposed
-`SqliteGraphStore` would implement `GraphPersistence` in `mcb-providers`.
-On `save`, serialize the graph with Serde to JSON and store it in SQLite's
-`code_graphs` table with that ID, file hash and timestamp. On `load`, retrieve
-the graph by ID and preserve node identities, edge multiplicity, cycles and
-project and worktree ownership. Keep the index consistent with node positions
-after loading or removing nodes. Internal positions never serve as public IDs.
+Assign each immutable graph revision one UUID (`GraphId`) at creation.
+`CodeGraph::origin()` exposes its `GraphRevision` by shared reference.
+The proposed `SqliteGraphStore` in `mcb-providers` implements `GraphPersistence`.
+On `save`, serialize `GraphData` with Serde to JSON. Flatten the origin fields
+into the record. Persist every `CodeNode` with its `id: NodeId` in discovery
+order, including isolated nodes. Store each edge as `(from, to, edge)` of type
+`(NodeId, NodeId, CodeEdge)` in insertion order.
+Use `origin.revision` as the key in SQLite's `code_graphs` table. On `load`,
+require the requested ID, row key and serialized `origin.revision` to match.
+Reject mismatches. Restore the original revision even for archived snapshots.
+
+An `EdgeId` is the zero-based ordinal of an occurrence in the revision's
+persisted edge list. Preserve insertion order on every round trip so identical
+parallel edges, including two `Imports` between the same nodes, retain distinct
+IDs without a second ID field in storage. Rebuild the index from the node
+list before resolving edge endpoints. Reject duplicate node IDs and missing
+endpoints. Preserve every directed edge, including cycles. Internal graph
+positions never serve as public IDs. Edits create a new revision with its
+own ordinals.
 
 ### 4. Traversal API: Graph-Aware Context Reasoning
 
 Bind the `mcb-domain` port to one authorized
 [context snapshot](041-integrated-context-system-architecture.md#2-core-data-model).
 Resolve every `NodeId` within its project, worktree, scope and immutable graph
-revision. Return the same [`GraphId`](#3-storage-and-persistence) on every
-query against that revision. Reject unknown or out-of-scope inputs. Never
+revision. Return [`graph.origin().revision`](#3-storage-and-persistence) on
+every query. Reject unknown or out-of-scope inputs. Never
 traverse through hidden nodes or switch revisions during a query.
 
 ```rust
@@ -148,7 +166,28 @@ pub struct Traversal<T> {
     pub omissions: Vec<Omission>,
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct Omission {
+    pub input: OmissionInput,
+    pub reason: OmissionReason,
+}
+
+#[derive(Serialize, Deserialize)]
+pub enum OmissionInput {
+    Node(NodeId),
+    Query,
+}
+
+#[derive(Serialize, Deserialize)]
+pub enum OmissionReason {
+    UnindexedFile,
+    UnresolvedReference,
+    WorkLimit,
+    OutputLimit,
+}
+
 pub struct Step {
+    pub edge_id: EdgeId,
     pub from: NodeId,
     pub to: NodeId,
     pub edge: CodeEdge,
@@ -170,9 +209,10 @@ pub trait ContextGraphTraversal: Send + Sync {
 Each `Step` preserves the original edge direction and occurrence, including
 the file and span of every call in that revision. Report coverage relative to
 the requested scope and bounds. An empty `omissions` list means complete
-coverage. Each `Omission` identifies the affected input and reason, such as an
-unindexed file, unresolved reference or truncated search, without disclosing
-hidden content. Incomplete results cannot establish absence. Propagate query
+coverage. Use `Node` only for an authorized input node supplied by the caller.
+Use `Query` for global omissions, including limits on `find_cycles`, or when
+attribution would expose a hidden identifier. Never include hidden IDs, paths
+or source text in a reason. Incomplete results cannot establish absence. Propagate query
 failures through the domain `Result`.
 
 - `callers` and `callees` return incoming and outgoing `Calls` occurrences
@@ -191,7 +231,8 @@ failures through the domain `Result`.
 - `traverse_path` returns one simple directed path, an empty path for identical
   endpoints or `None` if no path was found. `find_cycles` reports each simple
   directed cycle once, including self-loops and mutual recursion. Rotations
-  describe the same cycle. Distinct parallel edges identify distinct cycles.
+  of the same `EdgeId` sequence describe the same cycle within a revision.
+  Substituting a parallel edge produces a distinct cycle.
   Bound both searches by configured limits on work and output, counting
   every node and edge visit and each returned step. If a limit cuts the search
   short, report it in `omissions` and return only complete paths or cycles.
