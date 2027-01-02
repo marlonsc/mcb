@@ -2,7 +2,7 @@
 
 The dispatcher is the project-owned executor behind every script verb
 (``make <verb> WHAT=<what>`` routes here through the generated Makefile).
-Its rejection contract is exercised directly — no make bootstrap — because
+Its dispatch contract is exercised directly — no make bootstrap — because
 a single make invocation pays the direnv/mise/uv harness cost and cannot fit
 the configured item budgets.
 
@@ -12,7 +12,6 @@ SPDX-License-Identifier: MIT
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
@@ -22,59 +21,60 @@ from tests.python.scripts_lib import run_command
 
 ROOT = Path(__file__).resolve().parents[3]
 DISPATCHER = ROOT / "scripts" / "dispatch.py"
+USAGE_ERROR = 2
 
 
 def _run(verb: str, what: str | None) -> cli_p.Cli.CommandOutput:
-    env = os.environ.copy()
-    if what is None:
-        env.pop("WHAT", None)
-    else:
-        env["WHAT"] = what
     return run_command(
         [str(ROOT / ".venv" / "bin" / "python"), str(DISPATCHER), verb],
         cwd=ROOT,
-        env=env,
+        env=None if what is None else {"WHAT": what},
     )
 
 
-def test_unknown_selector_is_rejected_with_marker() -> None:
-    """Test unknown selector is rejected with marker."""
-    result = _run("rust", "__invalid__")
+@pytest.mark.parametrize(
+    ("verb", "what", "marker", "handlers"),
+    [
+        (
+            "rust",
+            "__invalid__",
+            "unsupported",
+            ("all", "lint", "unit", "integration", "doc", "golden", "test"),
+        ),
+        ("gitops", "__invalid__", "unsupported", ("all",)),
+        ("rust", "bad;rm", "invalid WHAT", ("all", "lint")),
+        ("gitops", "   ", "invalid WHAT", ("all",)),
+    ],
+)
+def test_rejects_invalid_selectors(
+    verb: str,
+    what: str,
+    marker: str,
+    handlers: tuple[str, ...],
+) -> None:
+    """Reject invalid selectors without running a handler."""
+    result = _run(verb, what)
     combined = result.stdout + result.stderr
-    assert result.outcome.raw_return_code != 0, combined
-    assert "unsupported" in combined, combined[-1000:]
-
-
-def test_unknown_selector_on_gitops_is_rejected() -> None:
-    """Test unknown selector on gitops is rejected."""
-    result = _run("gitops", "__invalid__")
-    combined = result.stdout + result.stderr
-    assert result.outcome.raw_return_code != 0, combined
-    assert "unsupported" in combined, combined[-1000:]
-
-
-def test_bare_verb_prints_handler_menu() -> None:
-    """Test bare verb prints handler menu."""
-    result = _run("rust", None)
-    combined = result.stdout + result.stderr
-    assert result.outcome.raw_return_code == 0, combined
-    for selector in ("all", "lint", "unit", "integration", "doc", "golden", "test"):
+    assert result.outcome.raw_return_code == USAGE_ERROR, combined
+    assert marker in combined, combined
+    assert f"{verb} WHAT=<selector>" in combined, combined
+    assert "GITOPS summary" not in combined, combined
+    for selector in handlers:
         assert f"  {selector}" in combined, combined
 
 
-def test_invalid_characters_are_rejected_before_resolution() -> None:
-    """Test invalid characters are rejected before resolution."""
-    result = _run("rust", "bad;rm")
-    combined = result.stdout + result.stderr
-    assert result.outcome.raw_return_code != 0, combined
-    assert "invalid WHAT" in combined, combined
-
-
 @pytest.mark.slow
-def test_gitops_all_selector_runs_the_registered_handler() -> None:
-    """Test gitops all selector runs the registered handler."""
-    result = _run("gitops", "all")
+@pytest.mark.parametrize("what", [None, "", "all"])
+def test_gitops_runs_the_all_handler(
+    what: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bare and explicit all requests must reach GitOps discovery."""
+    monkeypatch.setenv("WHAT", "__invalid__")
+    if what is None:
+        monkeypatch.delenv("WHAT", raising=False)
+    result = _run("gitops", what)
     combined = result.stdout + result.stderr
     assert result.outcome.raw_return_code == 0, combined
     assert "GITOPS summary" in combined, combined
-    assert "✅ SKIP" in combined, combined
+    assert "gitops WHAT=<selector>" not in combined, combined

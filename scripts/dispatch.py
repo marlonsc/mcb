@@ -4,9 +4,8 @@
 The generator's `_dispatch` routes `<script-verb> WHAT=<what>` here with the
 verb name as argv[1] and the selector in $WHAT. This dispatcher resolves the
 handler as `<root>/<verb>/<what>.py|<what>.sh` across the declared
-SCRIPT_ROOTS (`<root>/<verb>/all.sh` answers the bare and `all` selectors),
-executes it, and prints the verb's handler menu when invoked without a
-resolvable selector.
+SCRIPT_ROOTS. Bare verbs execute `<root>/<verb>/all.sh`. Unsupported
+selectors print the handler menu and fail.
 
 Dispatch invariants: verb and selector are allowlisted to `[a-z0-9_-]+`, the
 resolved handler must live inside the declared script roots, and the child
@@ -58,15 +57,14 @@ def _resolve(verb: str, what: str) -> Path | None:
     return None
 
 
-def _print_help(verb: str) -> int:
+def _print_help(verb: str) -> None:
     handlers = [p for p in _handlers_for(verb) if p.suffix in {".py", ".sh"}]
     cli.print(f"{verb} WHAT=<selector>")
     for handler in handlers:
         cli.print(f"  {handler.stem}")
-    return 0
 
 
-def _parse_request(argv: list[str]) -> tuple[str, str] | None:
+def _parse_request(argv: list[str], selector: str) -> tuple[str, str] | None:
     """Validate the dispatcher verb and selector input.
 
     Returns:
@@ -80,26 +78,25 @@ def _parse_request(argv: list[str]) -> tuple[str, str] | None:
     if not _NAME.fullmatch(verb):
         cli.print(f"ERROR: invalid verb {verb!r}", error=True)
         return None
-    what = os.environ.get("WHAT", "").strip()
-    if what and not _NAME.fullmatch(what):
-        cli.print(f"ERROR: invalid WHAT {what!r}", error=True)
+    what = selector.strip() if selector else "all"
+    if not _NAME.fullmatch(what):
+        _print_help(verb)
+        cli.print(f"ERROR: invalid WHAT {selector!r}", error=True)
         return None
     return verb, what
 
 
-def main(argv: list[str]) -> int:
-    """Provide ``main``.
+def main(argv: list[str], selector: str) -> int:
+    """Dispatch the requested verb and WHAT selector.
 
     Returns:
         The resulting ``int``.
 
     """
-    parsed = _parse_request(argv)
+    parsed = _parse_request(argv, selector)
     if parsed is None:
         return 2
     verb, what = parsed
-    if not what:
-        return _print_help(verb)
     handler = _resolve(verb, what)
     if handler is None or not _contained(handler):
         _print_help(verb)
@@ -132,4 +129,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv))
+    raise SystemExit(main(sys.argv, os.environ.get("WHAT", "")))
