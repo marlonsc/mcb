@@ -1,32 +1,30 @@
 //!
 //! **Documentation**: [docs/modules/server.md](../../../../../docs/modules/server.md)
 //!
-use std::sync::Arc;
-
 use mcb_domain::entities::memory::OriginContext;
-use mcb_domain::ports::{CreateSessionSummaryInput, MemoryServiceInterface};
+use mcb_domain::ports::{CreateSessionSummaryInput, SessionSummaryManager};
 use mcb_domain::value_objects::SessionId;
 use rmcp::ErrorData as McpError;
 use rmcp::model::CallToolResult;
 use serde::Deserialize;
 
-use crate::args::MemoryArgs;
-use crate::error_mapping::to_contextual_tool_error;
+use crate::args::{MemoryArgs, SessionArgs};
+use crate::error_mapping::{safe_internal_error, to_contextual_tool_error};
 use crate::formatter::ResponseFormatter;
-use crate::utils::mcp::{OriginContextInput, resolve_org_id, resolve_origin_context, tool_error};
+use crate::utils::json::json_map;
+use crate::utils::mcp::{
+    OriginContextInput, OriginPayloadFields, resolve_org_id, resolve_origin_context, str_vec,
+    tool_error,
+};
 
 /// Payload for storing a session summary in memory.
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct SessionSummaryPayload {
     session_id: Option<String>,
-    #[serde(default)]
     topics: Vec<String>,
-    #[serde(default)]
     decisions: Vec<String>,
-    #[serde(default)]
     next_steps: Vec<String>,
-    #[serde(default)]
     key_files: Vec<String>,
     project_id: Option<String>,
     parent_session_id: Option<String>,
@@ -39,17 +37,28 @@ struct SessionSummaryPayload {
     delegated: Option<bool>,
 }
 
-/// Resolve the canonical origin context for a session-summary store.
-fn resolve_session_origin_context(
+/// Store a summary using the memory tool's typed payload.
+#[tracing::instrument(skip_all)]
+pub(super) async fn store_session(
+    memory_service: &dyn SessionSummaryManager,
     args: &MemoryArgs,
-    payload: &SessionSummaryPayload,
-    session_id: &str,
-) -> Result<OriginContext, McpError> {
-    resolve_origin_context(&OriginContextInput {
+) -> Result<CallToolResult, McpError> {
+    let Some(data) = &args.data else {
+        return Ok(tool_error("Missing data payload for session summary"));
+    };
+    let payload = SessionSummaryPayload::deserialize(data)
+        .map_err(|_| McpError::invalid_params("invalid data", None))?;
+    let Some(session_id) = args
+        .session_id
+        .or_else(|| payload.session_id.as_deref().map(SessionId::from))
+    else {
+        return Ok(tool_error("Missing session_id for session summary"));
+    };
+    let origin = resolve_origin_context(&OriginContextInput {
         org_id: args.org_id.as_deref(),
         project_id_args: args.project_id.as_deref(),
         project_id_payload: payload.project_id.as_deref(),
-        session_from_args: Some(session_id),
+        session_from_args: Some(&session_id.to_string()),
         parent_session_from_data: payload.parent_session_id.as_deref(),
         tool_name_args: Some("memory"),
         repo_id_args: args.repo_id.as_deref(),
@@ -62,42 +71,56 @@ fn resolve_session_origin_context(
         delegated_payload: payload.delegated,
         require_project_id: true,
         ..Default::default()
-    })
+    })?;
+    create_summary(memory_service, session_id, origin, payload).await
 }
 
-/// Stores a session summary in the memory service.
+/// Create or fetch a summary using the session tool's origin and fields.
 #[tracing::instrument(skip_all)]
-pub async fn store_session(
-    memory_service: &Arc<dyn MemoryServiceInterface>,
-    args: &MemoryArgs,
+pub(in crate::handlers) async fn summarize_session(
+    memory_service: &dyn SessionSummaryManager,
+    args: &SessionArgs,
 ) -> Result<CallToolResult, McpError> {
-    if args.data.is_none() {
-        return Ok(tool_error("Missing data payload for session summary"));
-    }
-    let payload = serde_json::from_value::<SessionSummaryPayload>(
-        args.data
-            .clone()
-            .ok_or_else(|| McpError::invalid_params("missing required field: data", None))?,
-    )
-    .map_err(|_| McpError::invalid_params("invalid data", None))?;
-    let session_id = match args
-        .session_id
-        .or_else(|| payload.session_id.as_deref().map(SessionId::from))
-    {
-        Some(value) => value,
-        None => return Ok(tool_error("Missing session_id for session summary")),
+    let Some(data) = json_map(&args.data) else {
+        return get_session(memory_service, args.org_id.as_deref(), args.session_id).await;
     };
-    let session_id_str = session_id.as_str().clone();
-    let org_id = resolve_org_id(args.org_id.as_deref());
-
-    let origin_context = resolve_session_origin_context(args, &payload, session_id_str.as_str())?;
-    let project_id = origin_context.project_id.clone().ok_or_else(|| {
-        McpError::invalid_params("project_id is required for session summary", None)
+    let Some(session_id) = args.session_id else {
+        return Ok(tool_error("Missing session_id"));
+    };
+    let payload = OriginPayloadFields::extract(data);
+    let origin = resolve_origin_context(&OriginContextInput {
+        org_id: args.org_id.as_deref(),
+        project_id_args: args.project_id.as_deref(),
+        session_from_args: Some(&session_id.to_string()),
+        parent_session_from_args: args.parent_session_id.as_deref(),
+        tool_name_args: Some("session"),
+        worktree_id_args: args.worktree_id.as_deref(),
+        require_project_id: true,
+        ..payload.to_input()
     })?;
+    let summary = SessionSummaryPayload {
+        topics: str_vec(data, "topics"),
+        decisions: str_vec(data, "decisions"),
+        next_steps: str_vec(data, "next_steps"),
+        key_files: str_vec(data, "key_files"),
+        ..Default::default()
+    };
+    create_summary(memory_service, session_id, origin, summary).await
+}
+
+async fn create_summary(
+    memory_service: &dyn SessionSummaryManager,
+    session_id: SessionId,
+    origin_context: OriginContext,
+    payload: SessionSummaryPayload,
+) -> Result<CallToolResult, McpError> {
+    let (Some(org), Some(project)) = (&origin_context.org_id, &origin_context.project_id) else {
+        return Err(safe_internal_error("summary", &"missing origin scope"));
+    };
     match memory_service
         .create_session_summary(CreateSessionSummaryInput {
-            project_id,
-            org_id,
+            project_id: project.clone(),
+            org_id: org.clone(),
             session_id,
             topics: payload.topics,
             decisions: payload.decisions,
@@ -109,7 +132,7 @@ pub async fn store_session(
     {
         Ok(summary_id) => ResponseFormatter::json_success(&serde_json::json!({
             "summary_id": summary_id,
-            "session_id": session_id_str,
+            "session_id": session_id,
         })),
         Err(e) => Ok(to_contextual_tool_error(e)),
     }
@@ -117,19 +140,17 @@ pub async fn store_session(
 
 /// Retrieves a session summary from the memory service.
 #[tracing::instrument(skip_all)]
-pub async fn get_session(
-    memory_service: &Arc<dyn MemoryServiceInterface>,
-    args: &MemoryArgs,
+pub(super) async fn get_session(
+    memory_service: &dyn SessionSummaryManager,
+    org_id: Option<&str>,
+    session_id: Option<SessionId>,
 ) -> Result<CallToolResult, McpError> {
-    let session_id = match args.session_id.as_ref() {
-        Some(value) => value,
-        None => {
-            return Ok(tool_error("Missing session_id"));
-        }
+    let Some(session_id) = session_id else {
+        return Ok(tool_error("Missing session_id"));
     };
-    let org_id = resolve_org_id(args.org_id.as_deref());
+    let org_id = resolve_org_id(org_id);
     match memory_service
-        .get_session_summary(&org_id, session_id)
+        .get_session_summary(&org_id, &session_id)
         .await
     {
         Ok(Some(summary)) => ResponseFormatter::json_success(&serde_json::json!({

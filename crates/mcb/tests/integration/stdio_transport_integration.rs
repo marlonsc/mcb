@@ -10,112 +10,65 @@
 //!
 //! Run with: `cargo test -p mcb --test integration stdio_transport`
 
+use crate::mcp_commands::common::{
+    STARTUP_TIMEOUT, call_tool, cleanup_temp_dbs, create_test_command,
+};
+use mcb_domain::utils::tests::http_mcp::{assert_tool_catalog, initialize_request};
 use mcb_domain::utils::tests::utils::TestResult;
-use rmcp::ServiceExt;
+use rmcp::model::{ErrorCode, InitializeResult, JsonRpcResponse};
+use rmcp::service::{QuitReason, RunningService};
 use rmcp::transport::child_process::TokioChildProcess;
+use rmcp::{RoleClient, ServiceError, ServiceExt};
 use rstest::rstest;
-use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::{Arc, Mutex, OnceLock};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
-use tokio::time::{Duration, timeout};
+use tokio::time::timeout;
 
-/// Startup timeout -- longer to allow fastembed model download on first cold CI run.
-/// The `AllMiniLML6V2` ONNX model (~90MB) must be downloaded from `HuggingFace` on first run.
-const STARTUP_TIMEOUT: Duration =
-    Duration::from_secs(mcb_utils::constants::testing::TEST_STARTUP_TIMEOUT_SECS);
+/// Runs before the process lock is released, including on timeout or panic.
+struct TestDatabases;
 
-// =============================================================================
-// TEMP DB CLEANUP INFRASTRUCTURE
-// =============================================================================
-
-static TEMP_DBS: OnceLock<Arc<Mutex<Vec<String>>>> = OnceLock::new();
-
-fn get_temp_dbs() -> Arc<Mutex<Vec<String>>> {
-    Arc::clone(TEMP_DBS.get_or_init(|| Arc::new(Mutex::new(Vec::new()))))
-}
-
-fn register_temp_db(path: String) {
-    let dbs = get_temp_dbs();
-    if let Ok(mut dbs) = dbs.lock() {
-        dbs.push(path);
+impl Drop for TestDatabases {
+    fn drop(&mut self) {
+        cleanup_temp_dbs();
     }
 }
 
-fn cleanup_temp_dbs() {
-    let dbs = get_temp_dbs();
-    if let Ok(mut dbs) = dbs.lock() {
-        for db in dbs.drain(..) {
-            let _ = std::fs::remove_file(&db);
-        }
-    }
+async fn with_stdio<T>(test: impl AsyncFnOnce(Command) -> TestResult<T>) -> TestResult<T> {
+    let _lock = crate::process_lock::ProcessLock::acquire()?;
+    let _databases = TestDatabases;
+    let (mut command, _) = create_test_command();
+    command.kill_on_drop(true);
+    timeout(STARTUP_TIMEOUT, test(command)).await?
 }
 
-/// Get the path to the mcb binary.
-///
-/// Uses `CARGO_BIN_EXE_mcb` which is set by cargo test when
-/// the binary is built as part of the test run.
-///
-/// # Panics
-///
-/// Panics if the binary cannot be found in any expected location.
-fn get_mcb_path() -> PathBuf {
-    // Why: CARGO_BIN_EXE_mcb is cargo's canonical binary path; the target-dir
-    // sweep below is declared test-support resolution for direct
-    // `cargo test -p mcb --test ...` invocations where the env var is unset.
-    // All three sources are checked in order and absence fails loudly.
-    if let Ok(path) = std::env::var("CARGO_BIN_EXE_mcb") {
-        return PathBuf::from(path);
-    }
-
-    let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let bin = format!("mcb{}", std::env::consts::EXE_SUFFIX);
-    let debug_path = PathBuf::from(manifest_dir).join(format!("../../target/debug/{bin}"));
-    if debug_path.exists() {
-        return debug_path;
-    }
-
-    let release_path = PathBuf::from(manifest_dir).join(format!("../../target/release/{bin}"));
-    if release_path.exists() {
-        return release_path;
-    }
-
-    unreachable!(
-        "mcb binary not found. Run `cargo build -p mcb` first.\n\
-         Checked:\n\
-         - CARGO_BIN_EXE_mcb env var\n\
-         - {manifest_dir}/../../target/debug/{bin}\n\
-         - {manifest_dir}/../../target/release/{bin}"
-    );
-}
-
-/// Spawn mcb with test-safe configuration (no external service dependencies)
-fn create_test_command() -> Command {
-    let mcb_path = get_mcb_path();
-    let mut cmd = Command::new(mcb_path);
-    let unique_db = std::env::temp_dir().join(format!(
-        "mcb-stdio-{}-{}.db",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    ));
-    let unique_db_str = unique_db.display().to_string().replace('\\', "/");
-    register_temp_db(unique_db_str.clone());
-    // Run from workspace root so Loco finds config/test.yaml
-    let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    cmd.current_dir(&workspace_root);
-    cmd.arg("serve");
-    cmd.arg("--stdio");
-    // Use Loco test environment (config/test.yaml with Tera template for DATABASE_URL)
-    cmd.env("LOCO_ENV", "test");
-    cmd.env("DATABASE_URL", format!("sqlite://{unique_db_str}?mode=rwc"));
-    cmd.envs(crate::isolated_home_env(&unique_db));
-    for key in ["RUST_TEST_THREADS", "THREADS", "SCOPE", "RELEASE"] {
-        cmd.env_remove(key);
-    }
-    cmd
+async fn run_stdio_test(
+    test: impl AsyncFnOnce(&RunningService<RoleClient, ()>) -> TestResult,
+) -> TestResult<String> {
+    with_stdio(async |command| {
+        let (transport, stderr) = TokioChildProcess::builder(command)
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut stderr = stderr.ok_or("Missing child stderr pipe")?;
+        let mut logs = String::new();
+        let exchange = async {
+            let client = ().serve(transport).await?;
+            let result = test(&client).await;
+            let shutdown = client.cancel().await;
+            result?;
+            match shutdown? {
+                QuitReason::Cancelled => Ok(()),
+                QuitReason::JoinError(error) => Err(Box::new(error) as Box<dyn std::error::Error>),
+                QuitReason::Closed => Err("MCP closed before cancellation".into()),
+                reason => Err(format!("Unexpected MCP shutdown: {reason:?}").into()),
+            }
+        };
+        let (result, drained) = tokio::join!(exchange, stderr.read_to_string(&mut logs));
+        result?;
+        drained?;
+        Ok(logs)
+    })
+    .await
 }
 
 // =============================================================================
@@ -129,52 +82,38 @@ fn create_test_command() -> Command {
 #[rstest]
 #[tokio::test]
 async fn test_stdio_no_ansi_codes_in_output() -> TestResult {
-    let _lock = crate::process_lock::ProcessLock::acquire()?;
-    let _ = timeout(STARTUP_TIMEOUT, async {
-        let transport = TokioChildProcess::new(create_test_command())
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-        let client =
-            ().serve(transport)
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+    with_stdio(async |mut command| {
+        let mut request = initialize_request();
+        request.params = Some(serde_json::to_value(rmcp::model::ClientConfig::default())?);
+        let mut frame = serde_json::to_vec(&request)?;
+        frame.push(b'\n');
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let mut stdin = child.stdin.take().ok_or("Missing child stdin")?;
+        let mut stdout = BufReader::new(child.stdout.take().ok_or("Missing child stdout")?);
+        stdin.write_all(&frame).await?;
+        let mut line = String::new();
+        stdout.read_line(&mut line).await?;
+        child.kill().await?;
 
-        // Call peer_info to verify the connection is working
-        // rmcp handles initialize + initialized automatically
-        let peer_info = client.peer_info();
-        assert!(
-            peer_info.is_some(),
-            "peer_info should be available after serve"
-        );
-
-        // Verify no ANSI codes in the protocol (rmcp handles this internally)
-        // If we got here without errors, the protocol is clean
-        let _ = client.cancel().await;
-        cleanup_temp_dbs();
-        Ok::<(), Box<dyn std::error::Error>>(())
+        assert!(line.ends_with('\n'), "Missing complete initialize response");
+        assert!(!line.contains('\x1b'), "ANSI escape on stdout");
+        let response: JsonRpcResponse<InitializeResult> = serde_json::from_str(&line)?;
+        assert_eq!(Some(response.id.into_json_value()), request.id);
+        Ok(())
     })
     .await
-    .map_err(|_| "Test timeout")?;
-    Ok(())
 }
 
 /// Test that response is valid JSON (not corrupted by logs)
 #[rstest]
 #[tokio::test]
 async fn test_stdio_response_is_valid_json() -> TestResult {
-    let _lock = crate::process_lock::ProcessLock::acquire()?;
-    let _ = timeout(STARTUP_TIMEOUT, async {
-        let transport = TokioChildProcess::new(create_test_command())
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-        let client =
-            ().serve(transport)
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-
+    run_stdio_test(async |client| {
         // Call list_tools to get a response
-        let tools_result = client
-            .list_tools(None)
-            .await
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+        let tools_result = client.list_tools(None).await?;
 
         // Verify it's a valid response (rmcp handles JSON parsing internally)
         assert!(
@@ -182,12 +121,9 @@ async fn test_stdio_response_is_valid_json() -> TestResult {
             "Should have at least one tool"
         );
 
-        let _ = client.cancel().await;
-        cleanup_temp_dbs();
-        Ok::<(), Box<dyn std::error::Error>>(())
+        Ok(())
     })
-    .await
-    .map_err(|_| "Test timeout")?;
+    .await?;
     Ok(())
 }
 
@@ -199,71 +135,24 @@ async fn test_stdio_response_is_valid_json() -> TestResult {
 #[rstest]
 #[tokio::test]
 async fn test_stdio_roundtrip_tools_list() -> TestResult {
-    let _lock = crate::process_lock::ProcessLock::acquire()?;
-    let _ = timeout(STARTUP_TIMEOUT, async {
-        let transport = TokioChildProcess::new(create_test_command())
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-        let client =
-            ().serve(transport)
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-
-        let tools_result = client
-            .list_tools(None)
-            .await
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-
-        // Verify tools are returned
-        assert!(
-            !tools_result.tools.is_empty(),
-            "Should have at least one tool"
-        );
-
-        // Verify expected public tools exist.
-        let tool_names: Vec<String> = tools_result
-            .tools
+    run_stdio_test(async |client| {
+        let tools = client.list_all_tools().await?;
+        assert_tool_catalog(tools.iter().map(|tool| tool.name.as_ref()));
+        let summary = tools
             .iter()
-            .map(|t| t.name.to_string())
-            .collect();
-        let expected_tools = [
-            "search_code",
-            "search_memory",
-            "index_repo",
-            "index_status",
-            "clear_index",
-            "store_memory",
-            "get_memories",
-            "list_memories",
-            "memory_timeline",
-            "inject_context",
-            "start_session",
-            "get_session",
-            "list_sessions",
-            "summarize_session",
-            "log_tool_call",
-            "log_delegation",
-            "validate_code",
-            "analyze_code",
-            "list_rules",
-            "list_repos",
-            "compare_branches",
-            "analyze_impact",
-            "project",
-            "entity",
-        ];
-        for expected_tool in expected_tools {
-            assert!(
-                tool_names.contains(&expected_tool.to_owned()),
-                "Missing {expected_tool} tool"
-            );
-        }
-
-        let _ = client.cancel().await;
-        cleanup_temp_dbs();
-        Ok::<(), Box<dyn std::error::Error>>(())
+            .find(|tool| tool.name == "summarize_session")
+            .ok_or("Missing summarize_session tool")?;
+        assert_eq!(
+            summary.description.as_deref(),
+            Some("Retrieve a stored session summary by session ID.")
+        );
+        assert_eq!(
+            summary.input_schema["properties"]["session_id"]["description"],
+            "Session ID for the stored summary"
+        );
+        Ok(())
     })
-    .await
-    .map_err(|_| "Test timeout")?;
+    .await?;
     Ok(())
 }
 
@@ -271,21 +160,11 @@ async fn test_stdio_roundtrip_tools_list() -> TestResult {
 #[rstest]
 #[tokio::test]
 async fn test_stdio_roundtrip_initialize() -> TestResult {
-    let _lock = crate::process_lock::ProcessLock::acquire()?;
-    let _ = timeout(STARTUP_TIMEOUT, async {
-        let transport = TokioChildProcess::new(create_test_command())
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-        let client =
-            ().serve(transport)
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-
+    run_stdio_test(async |client| {
         // Get peer info (already initialized by serve())
-        let peer_info = client.peer_info().ok_or_else(|| {
-            Box::new(std::io::Error::other(
-                "peer_info should be available after serve",
-            )) as Box<dyn std::error::Error>
-        })?;
+        let peer_info = client
+            .peer_info()
+            .ok_or("peer_info should be available after serve")?;
 
         // Verify protocol version is a proper string (not Debug format)
         let version_str = peer_info.protocol_version.to_string();
@@ -301,135 +180,44 @@ async fn test_stdio_roundtrip_initialize() -> TestResult {
             .ok_or("peer_info should carry server_info")?;
         assert!(!server_info.name.is_empty(), "Should have server name");
 
-        let _ = client.cancel().await;
-        cleanup_temp_dbs();
-        Ok::<(), Box<dyn std::error::Error>>(())
+        Ok(())
     })
-    .await
-    .map_err(|_| "Test timeout")?;
+    .await?;
     Ok(())
 }
 
-/// Test server handles unknown methods gracefully via stdio.
-///
-/// rmcp v0.16 uses `#[serde(untagged)]` + `#[serde(flatten)]` for JSON-RPC
-/// message parsing.  When a `CustomRequest` catch-all deserialization succeeds
-/// the server returns `METHOD_NOT_FOUND` (-32601).  However, on some platforms
-/// (macOS) the serde untagged+flatten combination may fail, causing rmcp's
-/// transport layer to treat the deserialization error as a closed stream and
-/// shut down the connection.  Both outcomes are valid: the server either
-/// responds with an error **or** closes the connection — it must NOT panic.
+/// Unknown tools must return the registry's typed parameter error.
 #[rstest]
 #[tokio::test]
 async fn test_stdio_error_response_format() -> TestResult {
-    let _lock = crate::process_lock::ProcessLock::acquire()?;
-    let _ = timeout(STARTUP_TIMEOUT, async {
-        let cmd = create_test_command();
-        let (transport, _stderr) = rmcp::transport::child_process::TokioChildProcess::builder(cmd)
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-        let client =
-            ().serve(transport)
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-
-        // Try to call an unknown method
-        // rmcp may close the connection or return an error
-        // The key is that the server must NOT panic
-        let result = client
-            .call_tool(rmcp::model::CallToolRequestParams::new(
-                "nonexistent/method",
-            ))
-            .await;
-
-        // Either error or connection closed is acceptable
-        // We just verify the server didn't panic by the fact that we got here
-        match result {
-            Ok(_) | Err(_) => {
-                // Server responded or closed connection — both acceptable.
-                // Key assertion: the server didn't panic (we reached this point).
-            }
-        }
-
-        let _ = client.cancel().await;
-        cleanup_temp_dbs();
-        Ok::<(), Box<dyn std::error::Error>>(())
+    run_stdio_test(async |client| {
+        let error = call_tool(client, "nonexistent/method", serde_json::json!({}))
+            .await
+            .expect_err("unknown tool succeeded");
+        let Some(ServiceError::McpError(response)) = error.downcast_ref::<ServiceError>() else {
+            return Err(error);
+        };
+        assert_eq!(response.code, ErrorCode::INVALID_PARAMS);
+        assert_eq!(response.message, "Unknown tool: nonexistent/method");
+        Ok(())
     })
-    .await
-    .map_err(|_| "Test timeout")?;
+    .await?;
     Ok(())
 }
 
-/// Test that logs go to stderr, not stdout
+/// Test that stderr never carries protocol messages. Test logging can be disabled.
 #[rstest]
 #[tokio::test]
 async fn test_stdio_logs_go_to_stderr() -> TestResult {
-    let _lock = crate::process_lock::ProcessLock::acquire()?;
-    let _ = timeout(STARTUP_TIMEOUT, async {
-        let cmd = create_test_command();
-        let (transport, stderr_handle) =
-            rmcp::transport::child_process::TokioChildProcess::builder(cmd)
-                .stderr(Stdio::piped())
-                .spawn()
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-        let client =
-            ().serve(transport)
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-
-        // Send request
-        let tools_result = client
-            .list_tools(None)
-            .await
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
-
-        // Verify stdout is pure JSON (rmcp handles this internally)
-        assert!(!tools_result.tools.is_empty(), "Should have tools");
-
-        // Give some time for stderr to accumulate logs
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-
-        // Close the client
-        let _ = client.cancel().await;
-
-        // Check if stderr has content (logs)
-        // Note: We can't guarantee logs are present, but if they are, they should be on stderr
-        if let Some(stderr) = stderr_handle {
-            use tokio::io::AsyncBufReadExt;
-            let mut reader = tokio::io::BufReader::new(stderr);
-            let mut line = String::new();
-            // Timeout: don't block forever if stderr never sends EOF
-            let drain_result = tokio::time::timeout(std::time::Duration::from_secs(2), async {
-                while reader
-                    .read_line(&mut line)
-                    .await
-                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?
-                    > 0
-                {
-                    // Stderr lines should NOT be valid JSON-RPC responses
-                    let parsed: Result<serde_json::Value, _> = serde_json::from_str(&line);
-                    if let Ok(json) = parsed {
-                        assert!(
-                            json.get("jsonrpc").is_none(),
-                            "JSON-RPC message found in stderr - should be on stdout!"
-                        );
-                    }
-                    line.clear();
-                }
-                Ok::<(), Box<dyn std::error::Error>>(())
-            })
-            .await;
-            // Timeout is acceptable — stderr may not close cleanly
-            if let Ok(inner) = drain_result {
-                inner?;
-            }
-        }
-
-        cleanup_temp_dbs();
-        Ok::<(), Box<dyn std::error::Error>>(())
+    let logs = run_stdio_test(async |client| {
+        assert!(!client.list_tools(None).await?.tools.is_empty());
+        Ok(())
     })
-    .await
-    .map_err(|_| "Test timeout")?;
+    .await?;
+    for line in logs.lines() {
+        if let Ok(json) = serde_json::from_str::<serde_json::Value>(line) {
+            assert!(json.get("jsonrpc").is_none(), "JSON-RPC on stderr: {line}");
+        }
+    }
     Ok(())
 }

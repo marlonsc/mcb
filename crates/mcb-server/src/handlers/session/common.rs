@@ -7,7 +7,7 @@ use rmcp::model::CallToolResult;
 use crate::args::SessionArgs;
 pub(super) use crate::utils::json::json_map;
 use crate::utils::mcp::tool_error;
-pub(super) use crate::utils::mcp::{opt_str, require_data_map, require_str, str_vec};
+pub(super) use crate::utils::mcp::{opt_str, require_data_map, require_str};
 use mcb_domain::value_objects::ids::SessionId;
 
 pub(super) fn require_session_id(args: &SessionArgs) -> Result<&SessionId, Box<CallToolResult>> {

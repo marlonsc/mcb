@@ -146,7 +146,7 @@ tool_action! {
 tool_action! {
     /// Arguments for the `summarize_session` tool.
     pub struct SummarizeSessionArgs => SessionArgs {
-        #[schemars(description = "Session ID to summarize", with = "SessionId")]
+        #[schemars(description = "Session ID for the stored summary", with = "SessionId")]
         session_id: Option<SessionId>
         ;
         hidden {

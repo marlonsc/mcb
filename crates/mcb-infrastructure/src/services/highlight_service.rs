@@ -55,19 +55,10 @@ impl HighlightServiceInterface for HighlightServiceImpl {
     }
 }
 
-/// Build the highlight service from the linkme service registry.
-///
-/// Sole construction site for [`HighlightServiceImpl`] and its sync port,
-/// keeping DI composition inside the registry (composition mechanism).
-fn build_highlight_service_from_registry(
-    _context: &dyn std::any::Any,
-) -> mcb_domain::Result<Arc<dyn HighlightServiceInterface>> {
-    Ok(Arc::new(HighlightServiceImpl::new(Arc::new(
-        HighlightSyncService::new(),
-    ))))
-}
-
 mcb_domain::register_service!(
     mcb_utils::constants::SERVICE_NAME_HIGHLIGHT,
-    ServiceBuilder::Highlight(build_highlight_service_from_registry),
+    ServiceBuilder::Highlight(|_| {
+        let inner = Arc::new(HighlightSyncService::new());
+        Ok(Arc::new(HighlightServiceImpl::new(inner)))
+    }),
 );

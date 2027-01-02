@@ -92,7 +92,7 @@ impl MemoryHandler {
                     .await
             }
             (MemoryResourceAction::Store, MemoryResource::Session) => {
-                session::store_session(&self.memory_service, args).await
+                session::store_session(self.memory_service.as_ref(), args).await
             }
             (MemoryResourceAction::Store, MemoryResource::ErrorPattern) => {
                 self.handle_store_error_pattern(args).await
@@ -107,7 +107,12 @@ impl MemoryHandler {
                 quality_gate::get_quality_gates(&self.memory_service, args).await
             }
             (MemoryResourceAction::Get, MemoryResource::Session) => {
-                session::get_session(&self.memory_service, args).await
+                session::get_session(
+                    self.memory_service.as_ref(),
+                    args.org_id.as_deref(),
+                    args.session_id,
+                )
+                .await
             }
             (MemoryResourceAction::Get, MemoryResource::ErrorPattern) => {
                 self.handle_get_error_pattern(args).await
