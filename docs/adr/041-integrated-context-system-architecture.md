@@ -104,25 +104,127 @@ Rationale:
 
 ### 2. Core Data Model
 
-```rust
-// mcb-domain/src/entities/context.rs
+The domain defines `ContextSnapshot` here. Each snapshot belongs to one project
+and worktree. At capture and restore, require the snapshot's `project_id` to
+equal both `scope.project_id` and `graph.origin().project_id`. Its `worktree_id`
+must equal both `scope.worktree_id` and `graph.origin().worktree_id`.
+The snapshot retains the graph revision through
+`graph.origin().revision`, including when restored from an archive. At the
+capture boundary, the composition root supplies the capture time from its
+trusted clock. Reject a time later than the authoritative capture assessment
+clock before deriving the identity. The domain rejects a capture that predates
+the graph revision. Multiple snapshots may share a revision and have different
+capture times.
 
+For live capture, verify the graph revision against the complete manifest of
+the fixed source view of the authorized worktree. Then apply `ScopeSelection`
+to authorize nodes and occurrences. Use the same fixed source view for
+verification and capture. Reject a mismatch or a changed view.
+Historical restore verifies the archived revision against its captured inputs.
+Include the capture time when deriving and rechecking `ContextId`, alongside
+the revision, commit, manifest digest, scope and version.
+
+Before capture or restore, the storage adapter validates the selection and
+every source path against the authorized worktree root for that revision.
+Reject empty paths, absolute paths, drive prefixes and parent traversal.
+Resolve each component, including symlink chains, under that root. Reject
+unresolved links and any escape, including links to external files or
+directories. Use the verified target for access. For archives, resolve
+against the [immutable tree stored with the revision](042-knowledge-graph-code-context.md#3-storage-and-persistence)
+and its link metadata, never the live checkout.
+
+Pass canonical worktree-relative paths to the domain. `Project` covers this
+worktree only. `File` requires an exact match. `Crate` and `Module` require
+a prefix of whole path components, so `src/api` excludes `src/api_v2`.
+Reject access through links that leave the authorized selection even within
+the worktree.
+
+Before capture or restore, the adapter must obtain the revision's
+[source manifest](042-knowledge-graph-code-context.md#3-storage-and-persistence)
+from the authorized partition independently of the snapshot payload.
+Validate the revision and digest against the complete worktree manifest.
+Check every key and file path for canonical form and require each key to
+equal its entry's path. Keep valid entries outside `scope.selection` in the
+manifest without granting access to them.
+
+For `File`, require the selected file in the manifest. For `Crate` or
+`Module`, require at least one entry under the selected path. Files without
+declarations count as evidence even when the graph is empty. Every graph
+node and occurrence must reference a manifest entry inside the selection.
+Reject missing or mismatched evidence before returning a snapshot.
+
+Only the private `SnapshotData` record accepts direct deserialization.
+Restore a snapshot through `ContextSnapshot::restore(input, source)`.
+The adapter verifies the source manifest digest and resolves links before supplying
+`SnapshotSource` with the independent origin, authorized scope and file
+manifest. The domain checks the decoded record against that evidence and
+recomputes its identity. `ContextId` identifies the capture and is not a
+content digest. The adapter verifies the snapshot record, including its capture
+time, against trusted evidence recorded at save time in the authorized
+partition. It also verifies the referenced graph against the independent
+[ordered graph record digest](042-knowledge-graph-code-context.md#3-storage-and-persistence).
+When the snapshot envelope embeds the graph, the adapter must obtain the
+exact graph field bytes emitted by the graph codec and verify them against
+the revision digest before passing the envelope to `ContextSnapshot::restore`.
+Use the verified bytes in restore without decoding and re-encoding the graph
+for the comparison. Reject restore if the codec cannot expose those bytes,
+even when a separate graph record verifies successfully.
+The source manifest digest checks source inputs. Reject a changed or incomplete
+record before exposing the result.
+Require and verify the independent revision-bound extraction coverage in
+ADR-042 before exposing the restored snapshot.
+The adapter also verifies authorization and observations.
+
+Consumers use `snapshot.id()`, `snapshot.project_id()`,
+`snapshot.worktree_id()` and `snapshot.scope()` to identify the capture and
+its selection. They read the revision through
+`snapshot.graph().origin().revision`, the capture time through
+`snapshot.timestamp()` and the VCS commit through `snapshot.commit_hash()`.
+These accessors leave the underlying record private.
+The search implementation adds the freshness accessor required by
+[ADR-043](043-hybrid-search-discovery.md#3-implementation-rrf-fusion-algorithm).
+
+Each `ObservationId` in `memory_state` identifies an immutable observation
+captured with this snapshot. The adapter verifies each observation's
+`org_id` and `project_id` against the authorized organization and snapshot
+project. In the same transaction, save or archive the snapshot and its
+observation records in that organization's project, worktree and scope
+partition. Bind each record to the snapshot ID within that partition.
+
+On restore, validate every ID and its partition against the captured records.
+Never resolve historical IDs against live rows. Apply existing retention and
+deletion rules to captured records. If any record is missing, mismatched or
+no longer authorized, fail the restore without returning partial state.
+
+`Arc` shares the decoded graph in memory and defines no persisted encoding.
+The snapshot uses the
+[graph serialization contract](042-knowledge-graph-code-context.md#3-storage-and-persistence)
+for the enclosed `CodeGraph`.
+
+```rust
+// Proposed representation in crates/mcb-domain/src/entities/codebase/context_snapshot.rs
+
+#[serde_as]
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ContextSnapshot {
-    pub id: ContextId,
-    pub project_id: ProjectId,
-    pub worktree_id: WorktreeId,
-    pub timestamp: SystemTime,
-    pub workflow_state: WorkflowState,  // From ADR-034
-    pub freshness: ContextFreshness,    // From ADR-035
-    pub graph: Arc<CodeGraph>,          // From ADR-042
-    pub memory_state: MemorySnapshot,   // Observations at this time
-    pub vcs_state: VcsSnapshot,         // Git state at this time
-    pub scope: ScopeFilter,             // Task/project/crate level
-    pub version: u64,                   // Monotonic for CAS operations
+struct SnapshotData {
+    id: ContextId,
+    project_id: ProjectId,
+    worktree_id: WorktreeId,
+    timestamp: SystemTime,
+    workflow_state: WorkflowState,  // From ADR-034
+    freshness: ContextFreshness,    // From ADR-035
+    #[serde_as(as = "Arc<_>")]
+    graph: Arc<CodeGraph>,          // From ADR-042
+    memory_state: Vec<ObservationId>,
+    vcs_state: VcsSnapshot,         // Git state at this time
+    scope: ScopeFilter,
+    version: u64,                   // Monotonic for CAS operations
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug, Clone, Serialize)]
+pub struct ContextSnapshot(SnapshotData);
+
+#[derive(Clone, Debug, Copy, Serialize, Deserialize)]
 pub enum ContextFreshness {
     Fresh,              // < 5s old
     Acceptable,         // 5-30s old
@@ -130,16 +232,35 @@ pub enum ContextFreshness {
     StaleWithRisk,     // Uncommitted changes or git hook stale
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopeFilter {
-    pub project_id: String,
-    pub crate_path: Option<String>,
-    pub module_path: Option<String>,
-    pub file_path: Option<String>,
+    pub project_id: ProjectId,
+    pub worktree_id: WorktreeId,
+    pub selection: ScopeSelection,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ScopeSelection {
+    Project,
+    Crate(PathBuf),
+    Module(PathBuf),
+    File(PathBuf),
 }
 ```
 
 ### 3. Port Interfaces (mcb-domain/ports/)
+
+`Project.org_id` identifies the owning organization. Resolve the requested
+project through `ProjectCrudRepository::get_by_id` with the authenticated
+organization ID and project ID. Reject a missing project or a mismatch in
+either ID. Bind `ContextRepository` to that verified organization and project
+and the authorized worktree and scope before any snapshot operation.
+
+Use `(org_id, project_id, worktree_id, scope)` as the logical storage partition.
+Apply it to reads by ID, writes, lists, timeline queries, archival, restore,
+invalidation and pruning. Resolve snapshot and revision IDs only within that
+partition, never by global lookup followed by filtering. Reject writes outside
+the binding. Keep the binding even when the snapshot has no observations.
 
 ```rust
 // ContextRepository trait (source of truth for snapshots)
@@ -157,16 +278,12 @@ pub trait ContextRepository: Send + Sync {
     async fn invalidate(&self, id: ContextId, reason: &str) -> Result<()>;
     async fn prune(&self, older_than: SystemTime) -> Result<u32>;  // Cleanup old snapshots
 }
-
-// ContextGraphTraversal trait (graph navigation and relationship queries)
-#[async_trait]
-pub trait ContextGraphTraversal: Send + Sync {
-    async fn find_dependencies(&self, node_id: &str) -> Result<Vec<GraphNode>>;
-    async fn find_dependents(&self, node_id: &str) -> Result<Vec<GraphNode>>;
-    async fn traverse_path(&self, from: &str, to: &str) -> Result<Vec<GraphEdge>>;
-    async fn find_cycles(&self) -> Result<Vec<Vec<GraphNode>>>;
-}
 ```
+
+[ADR-042 §4](042-knowledge-graph-code-context.md#4-traversal-api-graph-aware-context-reasoning)
+defines the `ContextGraphTraversal` domain port. This infrastructure port
+navigates the graph of one authorized snapshot. The separate extraction
+provider builds the inputs for that graph.
 
 **Note**: `ContextService` is NOT a port trait. It is a**concrete use case service**
 defined in `mcb-application/src/use_cases/context_service.rs` that composes all layers
@@ -178,7 +295,7 @@ application-layer concerns, not domain ports.
 | ADR                         | Integration Point              | Interaction                                                                                  |
 | --------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------- |
 | **ADR-034 (FSM)**           | ContextSnapshot.workflow_state | State determines freshness requirements: "Executing" requires Fresh, "Planning" allows Stale |
-| **ADR-035 (Context Scout)** | ContextSnapshot.freshness      | Explicit freshness enum embedded in every snapshot; gates search results                     |
+| **ADR-035 (Context Scout)** | ContextSnapshot.freshness      | Recorded value gates historical search. Live search uses the current assessment per ADR-043 and ADR-045. |
 | **ADR-036 (Policies)**      | ContextValidationResult        | Policies define scope boundaries and access control for context                              |
 | **ADR-037 (Orchestrator)**  | Event broadcasting             | Every snapshot creation emits WorkflowEvent; compensation triggers re-validation             |
 
@@ -198,8 +315,8 @@ Layer 2: Versioning (ADR-045)
 
 Layer 3: Knowledge Graph (ADR-042)
 
-- New: CodeGraph built via tree-sitter-graph + petgraph
-- Technology: petgraph DAG + daggy + slotmap
+- [ADR-042](042-knowledge-graph-code-context.md) defines the directed multigraph
+  and how providers build it from source code.
 
 Layer 4: Search (ADR-043)
 
@@ -217,9 +334,9 @@ Layer 5: Policies (ADR-046)
 mcb-domain/
 ├── ports/
 │   ├── context_repository.rs        [NEW] (ContextRepository trait)
-│   └── context_graph_traversal.rs   [NEW] (ContextGraphTraversal trait)
+│   └── infrastructure/graph.rs      [NEW] (ContextGraphTraversal trait)
 └── entities/
-    └── context.rs                   [NEW] (ContextSnapshot, ContextFreshness, etc.)
+    └── codebase/context_snapshot.rs [NEW] (ContextSnapshot, ContextFreshness, etc.)
 
 mcb-application/
 ├── use_cases/

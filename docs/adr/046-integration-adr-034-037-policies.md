@@ -263,9 +263,7 @@ impl CompensationPolicy for CompensationHandler {
                 let snapshot = self.context_store.snapshot(snapshot_id).await?;
 
                 // Revert code to match snapshot
-                self.vcs_provider.reset_to_commit(
-                    &snapshot.vcs_state.commit_hash
-                ).await?;
+                self.vcs_provider.reset_to_commit(snapshot.commit_hash()).await?;
 
                 // Revalidate policies on restored context
                 self.revalidate_after_compensation(&snapshot).await?;
