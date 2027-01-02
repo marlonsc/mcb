@@ -109,9 +109,12 @@ and worktree. At capture and restore, require the snapshot's `project_id` to
 equal both `scope.project_id` and `graph.origin().project_id`. Its `worktree_id`
 must equal both `scope.worktree_id` and `graph.origin().worktree_id`.
 The snapshot retains the graph revision through
-`graph.origin().revision`, including when restored from an archive. Copy
-`graph.origin().timestamp` into the snapshot at capture. Reject any
-difference between those timestamps on restore.
+`graph.origin().revision`, including when restored from an archive. The caller
+supplies the snapshot's capture time. Record it independently of the graph
+revision time and reject a capture that predates that revision. Multiple
+snapshots may share a revision and have different capture times.
+Include the capture time when deriving and rechecking `ContextId`, alongside
+the revision, commit, manifest digest, scope and version.
 
 Before capture or restore, the storage adapter validates the selection and
 every source path against the authorized worktree root for that revision.
@@ -144,11 +147,17 @@ Reject missing or mismatched evidence before returning a snapshot.
 
 Only the private `SnapshotData` record accepts direct deserialization.
 Restore a snapshot through `ContextSnapshot::restore(input, source)`.
-The adapter verifies the revision digest and resolves links before supplying
+The adapter verifies the source manifest digest and resolves links before supplying
 `SnapshotSource` with the independent origin, authorized scope and file
 manifest. The domain checks the decoded record against that evidence and
-recomputes its identity. The adapter remains responsible for authorization
-and observation checks before exposing the result.
+recomputes its identity. `ContextId` identifies the capture and is not a
+content digest. The adapter verifies the snapshot record, including its capture
+time, against trusted evidence recorded at save time in the authorized
+partition. It also verifies the referenced graph against the independent
+[ordered graph record digest](042-knowledge-graph-code-context.md#3-storage-and-persistence).
+The source manifest digest checks source inputs. Reject a changed or incomplete
+record before exposing the result.
+The adapter also verifies authorization and observations.
 
 Consumers use `snapshot.id()`, `snapshot.project_id()`,
 `snapshot.worktree_id()` and `snapshot.scope()` to identify the capture and
@@ -269,7 +278,7 @@ application-layer concerns, not domain ports.
 | ADR                         | Integration Point              | Interaction                                                                                  |
 | --------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------- |
 | **ADR-034 (FSM)**           | ContextSnapshot.workflow_state | State determines freshness requirements: "Executing" requires Fresh, "Planning" allows Stale |
-| **ADR-035 (Context Scout)** | ContextSnapshot.freshness      | Explicit freshness enum embedded in every snapshot; gates search results                     |
+| **ADR-035 (Context Scout)** | ContextSnapshot.freshness      | Recorded value gates historical search. Live search uses the current assessment per ADR-043 and ADR-045. |
 | **ADR-036 (Policies)**      | ContextValidationResult        | Policies define scope boundaries and access control for context                              |
 | **ADR-037 (Orchestrator)**  | Event broadcasting             | Every snapshot creation emits WorkflowEvent; compensation triggers re-validation             |
 

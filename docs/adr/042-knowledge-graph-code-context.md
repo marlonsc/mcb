@@ -176,13 +176,29 @@ complete manifest and [link metadata required by ADR-041 §2](041-integrated-con
 to `origin.revision` outside `GraphData`. If any write fails, abort the
 entire transaction.
 
+Compute a deterministic digest of the persisted node and edge lists in their
+recorded order. Store it under the revision key outside the serialized graph
+payload, in the same transaction. The independent digest covers the ordered
+records, including every occurrence of a parallel edge.
+
+Store extraction coverage in that transaction and bind it to the same revision,
+independently of the source
+manifest. The repository must retain the evidence needed to account for
+unindexed inputs and unresolved references after restore. Verify it in the
+authorized partition before serving traversal. Missing coverage evidence
+cannot imply that all inputs were indexed.
+
 On `load`, retrieve the record and its separate manifest within that same
 partition. Reconstruct one `GraphRevision` from the flattened fields.
 Before exposing the graph, require `revision` to match both the requested ID
 and the row key, and `project_id` and `worktree_id` to match the authorized
-snapshot. Require `origin.timestamp == snapshot.timestamp()` as specified in
-[ADR-041 §2](041-integrated-context-system-architecture.md#2-core-data-model). Check `file_hash` against
-the digest of the captured manifest. Verify each node and occurrence path
+snapshot. Verify the revision time against its saved provenance and the
+separate snapshot capture time against
+[ADR-041 §2](041-integrated-context-system-architecture.md#2-core-data-model).
+Check `file_hash` against the captured source manifest digest. Recalculate
+the ordered graph record digest from the restored records and compare it
+with the independently stored digest for the authorized revision.
+Verify each node and occurrence path
 against that manifest and the [snapshot scope](041-integrated-context-system-architecture.md#2-core-data-model).
 For archived reads, resolve links within that revision's tree and verify the
 resolved path and captured bytes against the manifest before returning them.
@@ -309,8 +325,13 @@ ADR-044 (Lightweight Discovery Models):
 Start from the previous immutable graph. Extract changed files in parallel.
 Replace their affected nodes and edges in the new revision, update the index
 and recompute relationships and metrics for the changed nodes and their
-one-hop neighbors. Compare the result with a full rebuild, including calls
-removed from a pair of nodes that still share other edges.
+one-hop neighbors. When definitions change, also revisit affected unresolved
+references in unchanged files, including callers with no edge to the changed
+file in the prior graph. Expand the affected set as needed to establish
+coverage. Do not publish a generation with unfinished re-extraction or
+unverified coverage. Compare the result with a full rebuild, including calls
+removed from a pair that still shares other edges and calls newly resolved
+after a definition is added.
 
 ## Testing
 

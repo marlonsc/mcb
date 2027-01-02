@@ -302,10 +302,12 @@ search Result ranking and policy evaluation.
 ### Snapshot Lifecycle with Freshness
 
 Capture workflow state, shared graph, memory and VCS state within the snapshot's
-isolation boundary. Use the graph revision's timestamp as the snapshot time.
-Record freshness at capture and assign
+isolation boundary. Use the caller-supplied capture time required by ADR-041
+for timeline ordering and age. Record freshness at capture and assign
 a monotonically increasing version. Revalidate on staleness signals without
-mutating the snapshot. Demote stale search results, enforce policies that
+mutating the snapshot. Supply the current assessment to live search and
+preserve the recorded value for historical search under ADR-043. Demote stale
+search results, enforce policies that
 require fresh context and archive `StaleWithRisk` snapshots sooner.
 
 ## Testing

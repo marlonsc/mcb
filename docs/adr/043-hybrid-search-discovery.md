@@ -139,6 +139,14 @@ The response always carries the snapshot's graph revision and uses
    filter and limit for the authorized snapshot. Propagate encoding failures.
    Both search providers must restrict candidate admission to documents bound
    to authorized nodes in the snapshot revision, before scoring or top-k.
+   The binding must receive and verify coverage evidence for each provider's
+   index generation against the bound revision and selection before scoring or
+   top-k. Store the coverage and integrity evidence with its generation in the
+   same save transaction. Returned hits alone do not establish coverage.
+   Include `OmissionInput::Query` with reason `UnindexedFile` for a known missing
+   indexed input without exposing its identifiers. Include these omissions
+   even without graph expansion. Fail the query if the binding cannot verify
+   coverage or report its omissions.
    Resolve the returned document IDs to authorized `NodeId` values before
    fusion and graph expansion. Exclude inaccessible candidates without
    disclosing them. Report unresolved references through the ADR-042 omission model.
@@ -162,11 +170,17 @@ The response always carries the snapshot's graph revision and uses
    `weight / (rrf_k + rank)` using its zero-based rank. Use weights 1.0 for BM25,
    0.8 for semantic and 0.6 for graph, with `rrf_k` typically 60.
    Preserve each signal's provenance and graph distance when measured.
-5. For the search implementation, add the read-only
+5. Take the search mode from the invoking typed operation. Timeline and archive
+   queries use historical freshness, while live queries use current freshness.
+   The mode belongs to the operation. It is neither inferred from snapshot age
+   or identity nor stored as part of the partition. For historical search, add the read-only
    `ContextSnapshot::freshness(&self) -> ContextFreshness` accessor when wiring
    this consumer. It returns the recorded field in the authorized snapshot.
    Apply the freshness floor and penalties to that value without copying it
-   into the provider binding or recomputing it from current signals.
+   into the provider binding or recomputing it from current signals. For live
+   search use the current freshness assessment supplied by the injected
+   freshness owner under ADR-045 for the same snapshot. Apply the same floor
+   and penalties and propagate assessment failures.
    Use penalties 1.0 for fresh, 0.9 for acceptable, 0.7 for stale and 0.5 for
    stale with risk. Sort by final score and return at most `k` results.
    Preserve revision and omissions even for an empty result. A partial result
