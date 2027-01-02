@@ -11,8 +11,9 @@
 use rstest::rstest;
 use std::path::Path;
 
+use mcb_domain::utils::tests::utils::TestResult;
 use mcb_validate::ast::{
-    AstNode, AstQuery, AstQueryBuilder, AstQueryPatterns, Position, QueryCondition, Span,
+    AstDecoder, AstNode, AstQuery, AstQueryBuilder, AstQueryPatterns, QueryCondition,
 };
 use rust_code_analysis::{Callback, LANG, ParserTrait, action, find, guess_language};
 
@@ -302,111 +303,98 @@ fn test_ast_query_patterns_async_functions() {
     assert_eq!(query.severity, "info");
 }
 
+fn parse_tree(language: &tree_sitter::Language, source: &str) -> TestResult<tree_sitter::Tree> {
+    let mut parser = tree_sitter::Parser::new();
+    parser.set_language(language)?;
+    let tree = parser.parse(source, None).ok_or("missing syntax tree")?;
+    assert!(!tree.root_node().has_error());
+    Ok(tree)
+}
+
+fn rust_ast(source: &str) -> TestResult<AstNode> {
+    let tree = parse_tree(&tree_sitter_rust::LANGUAGE.into(), source)?;
+    AstDecoder::decode_tree(&tree, source).ok_or("invalid Rust syntax coordinates".into())
+}
+
 #[rstest]
-fn test_ast_query_node_type_matching() {
+#[case("B(")]
+#[case("é)")]
+fn decoder_rejects_invalid_source_ranges(#[case] source: &str) -> TestResult {
+    let tree = parse_tree(&tree_sitter_python::LANGUAGE.into(), "B()")?;
+    assert!(AstDecoder::decode_tree(&tree, source).is_none());
+    Ok(())
+}
+
+#[rstest]
+fn python_call_sites_keep_identifier_offsets() -> TestResult {
+    let source =
+        "from lib import B\n\ndef A():\n    return B() + B()\n\ndef C():\n    return A()\n";
+    let tree = parse_tree(&tree_sitter_python::LANGUAGE.into(), source)?;
+    let ast = AstDecoder::decode_tree(&tree, source).ok_or("invalid Python coordinates")?;
+    let calls = AstQuery::new("python", "call", "Call", "info").execute(&ast);
+    assert_eq!(calls.len(), 3);
+    for (call, (name, offset)) in calls.iter().zip([("B", 39), ("B", 45), ("A", 70)]) {
+        let target = &call.node.children[0];
+        assert_eq!(target.kind, "identifier");
+        assert_eq!(target.span.text(source), Some(name));
+        assert_eq!(target.span.start.byte_offset, offset);
+        assert_eq!(target.span.end.byte_offset, offset + name.len());
+    }
+    Ok(())
+}
+
+#[rstest]
+fn test_ast_query_node_type_matching() -> TestResult {
     let query = AstQuery::new("rust", "identifier", "Found identifier", "info");
 
-    let node = AstNode {
-        kind: "identifier".to_owned(),
-        name: Some("test".to_owned()),
-        span: Span {
-            start: Position {
-                line: 1,
-                column: 1,
-                byte_offset: 0,
-            },
-            end: Position {
-                line: 1,
-                column: 5,
-                byte_offset: 4,
-            },
-        },
-        children: vec![],
-        metadata: std::collections::HashMap::new(),
-    };
-
-    let violations = query.execute(&node);
+    let source = "fn test_fn() {}";
+    let violations = query.execute(&rust_ast(source)?);
     assert_eq!(violations.len(), 1, "Should match identifier node");
     assert!(violations[0].message.contains("Found identifier"));
+    Ok(())
 }
 
 #[rstest]
-fn test_ast_query_no_match() {
+fn test_ast_query_no_match() -> TestResult {
     let query = AstQuery::new("rust", "function_item", "Found function", "info");
 
-    let node = AstNode {
-        kind: "identifier".to_owned(),
-        name: Some("test".to_owned()),
-        span: Span {
-            start: Position {
-                line: 1,
-                column: 1,
-                byte_offset: 0,
-            },
-            end: Position {
-                line: 1,
-                column: 5,
-                byte_offset: 4,
-            },
-        },
-        children: vec![],
-        metadata: std::collections::HashMap::new(),
-    };
-
-    let violations = query.execute(&node);
+    let source = "const TEST: usize = 0;";
+    let violations = query.execute(&rust_ast(source)?);
     assert_eq!(violations.len(), 0, "Should not match non-function node");
+    Ok(())
 }
 
 #[rstest]
-fn test_ast_query_recursive_matching() {
+#[case("function_item", "café")]
+#[case("string_literal", "olé")]
+fn decoded_names_follow_the_node_kind(#[case] kind: &str, #[case] name: &str) -> TestResult {
+    let ast = rust_ast("fn café() { let message = \"olé\"; }")?;
+    let hits = AstQuery::new("rust", kind, "Name", "info").execute(&ast);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].node.name.as_deref(), Some(name));
+    Ok(())
+}
+
+#[rstest]
+fn test_ast_query_recursive_matching() -> TestResult {
     let query = AstQuery::new("rust", "identifier", "Found identifier", "info");
 
-    let child_node = AstNode {
-        kind: "identifier".to_owned(),
-        name: Some("inner".to_owned()),
-        span: Span {
-            start: Position {
-                line: 2,
-                column: 1,
-                byte_offset: 10,
-            },
-            end: Position {
-                line: 2,
-                column: 6,
-                byte_offset: 15,
-            },
-        },
-        children: vec![],
-        metadata: std::collections::HashMap::new(),
-    };
-
-    let root_node = AstNode {
-        kind: "source_file".to_owned(),
-        name: None,
-        span: Span {
-            start: Position {
-                line: 1,
-                column: 1,
-                byte_offset: 0,
-            },
-            end: Position {
-                line: 3,
-                column: 1,
-                byte_offset: 20,
-            },
-        },
-        children: vec![child_node],
-        metadata: std::collections::HashMap::new(),
-    };
-
-    let violations = query.execute(&root_node);
-    assert_eq!(violations.len(), 1, "Should find identifier in children");
+    let source = "\nfn café() { é(); é(); }";
+    let violations = query.execute(&rust_ast(source)?);
+    assert_eq!(violations.len(), 3);
+    for (hit, (column, name)) in violations.iter().zip([(4, "café"), (14, "é"), (20, "é")]) {
+        let span = hit.node.span;
+        assert_eq!((span.start.line, span.start.column), (2, column));
+        assert_eq!(span.text(source), Some(name));
+        assert_eq!(hit.node.name.as_deref(), Some(name));
+    }
+    Ok(())
 }
 
 // ==================== Query Condition Tests ====================
 
 #[rstest]
-fn test_query_condition_has_child() {
+fn test_query_condition_has_child() -> TestResult {
     let query = AstQueryBuilder::new("rust", "function_item")
         .with_condition(QueryCondition::HasChild {
             child_type: "block".to_owned(),
@@ -415,54 +403,18 @@ fn test_query_condition_has_child() {
         .severity("info")
         .build();
 
-    let block_node = AstNode {
-        kind: "block".to_owned(),
-        name: None,
-        span: Span {
-            start: Position {
-                line: 1,
-                column: 20,
-                byte_offset: 20,
-            },
-            end: Position {
-                line: 3,
-                column: 1,
-                byte_offset: 50,
-            },
-        },
-        children: vec![],
-        metadata: std::collections::HashMap::new(),
-    };
-
-    let func_node = AstNode {
-        kind: "function_item".to_owned(),
-        name: Some("test_fn".to_owned()),
-        span: Span {
-            start: Position {
-                line: 1,
-                column: 1,
-                byte_offset: 0,
-            },
-            end: Position {
-                line: 3,
-                column: 1,
-                byte_offset: 50,
-            },
-        },
-        children: vec![block_node],
-        metadata: std::collections::HashMap::new(),
-    };
-
-    let violations = query.execute(&func_node);
+    let source = "fn test_fn() {}";
+    let violations = query.execute(&rust_ast(source)?);
     assert_eq!(
         violations.len(),
         1,
         "Should match function with block child"
     );
+    Ok(())
 }
 
 #[rstest]
-fn test_query_condition_no_child() {
+fn test_query_condition_no_child() -> TestResult {
     let query = AstQueryBuilder::new("rust", "function_item")
         .with_condition(QueryCondition::NoChild {
             child_type: "unsafe_block".to_owned(),
@@ -471,31 +423,14 @@ fn test_query_condition_no_child() {
         .severity("info")
         .build();
 
-    let func_node = AstNode {
-        kind: "function_item".to_owned(),
-        name: Some("safe_fn".to_owned()),
-        span: Span {
-            start: Position {
-                line: 1,
-                column: 1,
-                byte_offset: 0,
-            },
-            end: Position {
-                line: 3,
-                column: 1,
-                byte_offset: 50,
-            },
-        },
-        children: vec![],
-        metadata: std::collections::HashMap::new(),
-    };
-
-    let violations = query.execute(&func_node);
+    let source = "fn test_fn() {}";
+    let violations = query.execute(&rust_ast(source)?);
     assert_eq!(
         violations.len(),
         1,
         "Should match function without unsafe block"
     );
+    Ok(())
 }
 
 // ==================== Multi-Language Query Tests ====================

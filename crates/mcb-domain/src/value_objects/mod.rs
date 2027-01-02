@@ -33,6 +33,8 @@ pub mod project_context;
 pub mod project_settings;
 /// Search-related value objects
 pub mod search;
+/// Source coordinates shared by parsers and semantic extractors.
+pub mod source;
 /// Type definitions for dynamic domain concepts
 pub mod types;
 
@@ -50,4 +52,5 @@ pub use project_settings::{
     ProjectEmbeddingConfig, ProjectProvidersSettings, ProjectSettings, ProjectVectorStoreConfig,
 };
 pub use search::SearchResult;
+pub use source::{Position, Span};
 pub use types::{Language, OperationType, SupportedLanguage};

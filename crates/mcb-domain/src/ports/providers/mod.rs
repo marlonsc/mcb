@@ -22,6 +22,8 @@ pub mod metrics;
 pub mod project_detection;
 /// Repository registry provider ports (ADR-060).
 pub mod repository_registry;
+/// Semantic code extraction provider port.
+pub mod semantic_extractor;
 /// Version control system provider ports.
 pub mod vcs;
 /// Vector store provider ports.
@@ -40,5 +42,6 @@ pub use project_detection::ProjectDetector;
 pub use repository_registry::{
     RegisteredRepository, RepositoryRegistryProvider, RepositoryRegistrySnapshot,
 };
+pub use semantic_extractor::SemanticExtractorProvider;
 pub use vcs::VcsProvider;
 pub use vector_store::{VectorStoreAdmin, VectorStoreBrowser, VectorStoreProvider};

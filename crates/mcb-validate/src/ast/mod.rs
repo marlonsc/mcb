@@ -26,7 +26,7 @@ pub mod types;
 pub mod unwrap_detector;
 
 // Re-export public types and interfaces
-pub use core::{AstNode, AstParseResult, Position, Span};
+pub use core::{AstNode, AstParseResult};
 
 pub use decoder::AstDecoder;
 pub use query::{AstQuery, AstQueryBuilder, AstQueryPatterns, QueryCondition};

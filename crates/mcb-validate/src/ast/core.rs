@@ -7,6 +7,8 @@
 
 use std::collections::HashMap;
 
+use mcb_domain::value_objects::Span;
+
 /// Unified AST node representation across all languages
 #[derive(Debug, Clone, PartialEq)]
 pub struct AstNode {
@@ -20,26 +22,6 @@ pub struct AstNode {
     pub children: Vec<AstNode>,
     /// Additional metadata (language-specific)
     pub metadata: HashMap<String, serde_json::Value>,
-}
-
-/// Source code position span
-#[derive(Debug, Clone, PartialEq)]
-pub struct Span {
-    /// Start position of the span
-    pub start: Position,
-    /// End position of the span
-    pub end: Position,
-}
-
-/// Position in source code
-#[derive(Debug, Clone, PartialEq)]
-pub struct Position {
-    /// Line number (1-indexed)
-    pub line: usize,
-    /// Column number (1-indexed)
-    pub column: usize,
-    /// Absolute byte offset in the source file
-    pub byte_offset: usize,
 }
 
 /// AST parsing result

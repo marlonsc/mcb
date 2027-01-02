@@ -91,7 +91,7 @@ impl AstSelectorEngine {
         let mut parser = Parser::new();
         parser.set_language(&language).ok()?;
         let tree = parser.parse(source, None)?;
-        Some(AstDecoder::decode_tree(&tree, source))
+        AstDecoder::decode_tree(&tree, source)
     }
 
     fn tree_sitter_language(language: &str) -> Option<Language> {

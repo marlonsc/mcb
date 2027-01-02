@@ -372,6 +372,9 @@ opt-level = 1
 
 [patch.crates-io]
 
+# --- proc-macro-error2 E0365 fix from upstream PR #14 ---
+proc-macro-error2         = { git = "https://github.com/marlon-costa-dc/proc-macro-error-2.git", rev = "09af1dbe5392f01647ffa7a46196ecc03ac90578" }
+
 # --- sea-orm fork ---
 sea-orm                  = { git = "https://github.com/marlon-costa-dc/sea-orm.git", rev = "c1b8409a45c5dc20de91e331ee0cbb86fb9a72d0" }
 sea-orm-macros           = { git = "https://github.com/marlon-costa-dc/sea-orm.git", rev = "c1b8409a45c5dc20de91e331ee0cbb86fb9a72d0" }
