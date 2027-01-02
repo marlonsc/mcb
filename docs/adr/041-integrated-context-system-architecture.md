@@ -116,9 +116,10 @@ clock before deriving the identity. The domain rejects a capture that predates
 the graph revision. Multiple snapshots may share a revision and have different
 capture times.
 
-For live capture, verify the graph's revision inputs against the current
-source manifest in the authorized worktree and selection. Use the same fixed
-source view for verification and capture. Reject a mismatch or a changed view.
+For live capture, verify the graph revision against the complete manifest of
+the fixed source view of the authorized worktree. Then apply `ScopeSelection`
+to authorize nodes and occurrences. Use the same fixed source view for
+verification and capture. Reject a mismatch or a changed view.
 Historical restore verifies the archived revision against its captured inputs.
 Include the capture time when deriving and rechecking `ContextId`, alongside
 the revision, commit, manifest digest, scope and version.
@@ -162,9 +163,12 @@ content digest. The adapter verifies the snapshot record, including its capture
 time, against trusted evidence recorded at save time in the authorized
 partition. It also verifies the referenced graph against the independent
 [ordered graph record digest](042-knowledge-graph-code-context.md#3-storage-and-persistence).
-Restore from those verified graph bytes. If the snapshot payload embeds the
-graph, verify that embedded record against the same revision evidence before
-using it. Detect a disagreement even when a separate graph record is valid.
+When the snapshot envelope embeds the graph, the adapter must obtain the
+exact graph field bytes emitted by the graph codec and verify them against
+the revision digest before passing the envelope to `ContextSnapshot::restore`.
+Use the verified bytes in restore without decoding and re-encoding the graph
+for the comparison. Reject restore if the codec cannot expose those bytes,
+even when a separate graph record verifies successfully.
 The source manifest digest checks source inputs. Reject a changed or incomplete
 record before exposing the result.
 Require and verify the independent revision-bound extraction coverage in
@@ -192,7 +196,8 @@ Never resolve historical IDs against live rows. Apply existing retention and
 deletion rules to captured records. If any record is missing, mismatched or
 no longer authorized, fail the restore without returning partial state.
 
-`Arc` shares the graph in memory. The snapshot uses the
+`Arc` shares the decoded graph in memory and defines no persisted encoding.
+The snapshot uses the
 [graph serialization contract](042-knowledge-graph-code-context.md#3-storage-and-persistence)
 for the enclosed `CodeGraph`.
 

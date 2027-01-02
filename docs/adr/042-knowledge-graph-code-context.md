@@ -199,8 +199,10 @@ separate snapshot capture time against
 Check `file_hash` against the captured source manifest digest. Before decoding
 the graph records, recalculate the repository's digest over the exact stored
 bytes that the restore operation will consume and compare it with the
-independent digest for the authorized revision. Apply the same check when the
-snapshot provides the graph record under ADR-041.
+independent digest for the authorized revision. For an embedded graph, verify
+the graph codec bytes from the snapshot envelope before invoking snapshot
+restore, as required by
+[ADR-041 §2](041-integrated-context-system-architecture.md#2-core-data-model).
 Verify each node and occurrence path
 against that manifest and the [snapshot scope](041-integrated-context-system-architecture.md#2-core-data-model).
 For archived reads, resolve links within that revision's tree and verify the
