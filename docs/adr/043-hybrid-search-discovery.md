@@ -75,7 +75,14 @@ Ranked results, graph revision and omissions
 
 ### 2. Search Query & Result Models
 
+The application operation selects the mode after authorizing the snapshot.
+
 ```rust
+pub enum SearchMode {
+    Live,
+    Historical,
+}
+
 pub struct ContextSearchQuery {
     pub text: String,                          // Natural language or code snippet
     pub embedding: Option<Vec<f32>>,           // Pre-computed if available
@@ -139,10 +146,15 @@ The response always carries the snapshot's graph revision and uses
    filter and limit for the authorized snapshot. Propagate encoding failures.
    Both search providers must restrict candidate admission to documents bound
    to authorized nodes in the snapshot revision, before scoring or top-k.
-   The binding must receive and verify coverage evidence for each provider's
-   index generation against the bound revision and selection before scoring or
-   top-k. Store the coverage and integrity evidence with its generation in the
-   same save transaction. Returned hits alone do not establish coverage.
+   The binding must receive and verify each provider's index receipt before
+   scoring or top-k. The receipt binds the revision, selection and index
+   generation to outcomes for each selected manifest input. Query that same
+   immutable generation through the verified binding. Reject any binding
+   whose alias can select a different generation between verification and
+   scoring. The index builder
+   publishes the receipt and integrity evidence atomically with its own
+   generation. The graph and other index builders retain their own publication
+   boundaries. Returned hits alone do not establish coverage.
    Include `OmissionInput::Query` with reason `UnindexedFile` for a known missing
    indexed input without exposing its identifiers. Include these omissions
    even without graph expansion. Fail the query if the binding cannot verify
@@ -170,17 +182,17 @@ The response always carries the snapshot's graph revision and uses
    `weight / (rrf_k + rank)` using its zero-based rank. Use weights 1.0 for BM25,
    0.8 for semantic and 0.6 for graph, with `rrf_k` typically 60.
    Preserve each signal's provenance and graph distance when measured.
-5. Take the search mode from the invoking typed operation. Timeline and archive
-   queries use historical freshness, while live queries use current freshness.
+5. The invoking typed operation supplies the search mode, `Live` or
+   `Historical`. Timeline and archive operations use `Historical`.
    The mode belongs to the operation. It is neither inferred from snapshot age
    or identity nor stored as part of the partition. For historical search, add the read-only
    `ContextSnapshot::freshness(&self) -> ContextFreshness` accessor when wiring
    this consumer. It returns the recorded field in the authorized snapshot.
    Apply the freshness floor and penalties to that value without copying it
    into the provider binding or recomputing it from current signals. For live
-   search use the current freshness assessment supplied by the injected
-   freshness owner under ADR-045 for the same snapshot. Apply the same floor
-   and penalties and propagate assessment failures.
+   search the service asks the injected ADR-045 freshness owner for its
+   current `ContextFreshness` assessment on each call for the same verified snapshot.
+   Apply the same floor and penalties and propagate assessment failures.
    Use penalties 1.0 for fresh, 0.9 for acceptable, 0.7 for stale and 0.5 for
    stale with risk. Sort by final score and return at most `k` results.
    Preserve revision and omissions even for an empty result. A partial result
@@ -242,9 +254,10 @@ pub static FULL_TEXT_SEARCH_PROVIDERS: [&'static dyn FullTextSearchProvider] = [
 
 MCB v0.2.0 already has memory system with FTS5 + hybrid search. v0.4.0 extends this:
 
-`UnifiedSearchEngine::search_all` receives a typed `ContextSearchQuery` and uses
-the same authorized snapshot binding for both signals. It passes the query and
-snapshot to `ContextSearchService`. Before injection, the composition root
+`UnifiedSearchEngine::search_all` receives a typed `ContextSearchQuery` and the
+operation's `SearchMode`. It uses the same authorized snapshot binding for both
+signals and passes the query, mode and snapshot to `ContextSearchService`.
+Before injection, the composition root
 binds the `MemorySearcher` adapter to that snapshot ID and its verified
 organization, project, worktree and scope partition. The adapter uses the
 captured observation IDs and records verified by the storage adapter under

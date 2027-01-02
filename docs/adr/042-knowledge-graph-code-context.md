@@ -176,16 +176,17 @@ complete manifest and [link metadata required by ADR-041 §2](041-integrated-con
 to `origin.revision` outside `GraphData`. If any write fails, abort the
 entire transaction.
 
-Compute a deterministic digest of the persisted node and edge lists in their
-recorded order. Store it under the revision key outside the serialized graph
-payload, in the same transaction. The independent digest covers the ordered
-records, including every occurrence of a parallel edge.
+The graph repository computes the digest over the exact immutable bytes
+produced by its persisted graph codec. Store it under the revision key outside
+the payload in the same transaction. The stored bytes cover the ordered
+nodes and edges, including each parallel edge occurrence.
 
-Store extraction coverage in that transaction and bind it to the same revision,
-independently of the source
-manifest. The repository must retain the evidence needed to account for
-unindexed inputs and unresolved references after restore. Verify it in the
-authorized partition before serving traversal. Missing coverage evidence
+Store extraction coverage in that transaction and bind it to the revision,
+authorized selection and full source manifest. Record each selected manifest
+input's extraction disposition, including indexed inputs with no symbols and
+unindexed inputs. Retain unresolved targets associated with their source inputs
+for incremental re-extraction. Verify coverage in the authorized partition
+before exposing a snapshot or serving traversal. Missing coverage evidence
 cannot imply that all inputs were indexed.
 
 On `load`, retrieve the record and its separate manifest within that same
@@ -195,9 +196,11 @@ and the row key, and `project_id` and `worktree_id` to match the authorized
 snapshot. Verify the revision time against its saved provenance and the
 separate snapshot capture time against
 [ADR-041 §2](041-integrated-context-system-architecture.md#2-core-data-model).
-Check `file_hash` against the captured source manifest digest. Recalculate
-the ordered graph record digest from the restored records and compare it
-with the independently stored digest for the authorized revision.
+Check `file_hash` against the captured source manifest digest. Before decoding
+the graph records, recalculate the repository's digest over the exact stored
+bytes that the restore operation will consume and compare it with the
+independent digest for the authorized revision. Apply the same check when the
+snapshot provides the graph record under ADR-041.
 Verify each node and occurrence path
 against that manifest and the [snapshot scope](041-integrated-context-system-architecture.md#2-core-data-model).
 For archived reads, resolve links within that revision's tree and verify the

@@ -103,10 +103,12 @@ impl StalenessComputer {
         &self,
         snapshot: &ContextSnapshot,
         signals: &StalenessSignal,
+        assessed_at: SystemTime,
     ) -> Result<ContextFreshness> {
-        let age = SystemTime::now()
+        // The freshness owner supplies assessed_at from its authoritative clock.
+        let age = assessed_at
             .duration_since(snapshot.timestamp())
-            .unwrap_or_default();
+            .map_err(|_| Error::invalid_argument("snapshot timestamp is in the future"))?;
 
         // Signal-based override
         match signals {

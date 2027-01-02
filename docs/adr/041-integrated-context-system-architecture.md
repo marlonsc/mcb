@@ -109,10 +109,17 @@ and worktree. At capture and restore, require the snapshot's `project_id` to
 equal both `scope.project_id` and `graph.origin().project_id`. Its `worktree_id`
 must equal both `scope.worktree_id` and `graph.origin().worktree_id`.
 The snapshot retains the graph revision through
-`graph.origin().revision`, including when restored from an archive. The caller
-supplies the snapshot's capture time. Record it independently of the graph
-revision time and reject a capture that predates that revision. Multiple
-snapshots may share a revision and have different capture times.
+`graph.origin().revision`, including when restored from an archive. At the
+capture boundary, the composition root supplies the capture time from its
+trusted clock. Reject a time later than the authoritative capture assessment
+clock before deriving the identity. The domain rejects a capture that predates
+the graph revision. Multiple snapshots may share a revision and have different
+capture times.
+
+For live capture, verify the graph's revision inputs against the current
+source manifest in the authorized worktree and selection. Use the same fixed
+source view for verification and capture. Reject a mismatch or a changed view.
+Historical restore verifies the archived revision against its captured inputs.
 Include the capture time when deriving and rechecking `ContextId`, alongside
 the revision, commit, manifest digest, scope and version.
 
@@ -155,8 +162,13 @@ content digest. The adapter verifies the snapshot record, including its capture
 time, against trusted evidence recorded at save time in the authorized
 partition. It also verifies the referenced graph against the independent
 [ordered graph record digest](042-knowledge-graph-code-context.md#3-storage-and-persistence).
+Restore from those verified graph bytes. If the snapshot payload embeds the
+graph, verify that embedded record against the same revision evidence before
+using it. Detect a disagreement even when a separate graph record is valid.
 The source manifest digest checks source inputs. Reject a changed or incomplete
 record before exposing the result.
+Require and verify the independent revision-bound extraction coverage in
+ADR-042 before exposing the restored snapshot.
 The adapter also verifies authorization and observations.
 
 Consumers use `snapshot.id()`, `snapshot.project_id()`,
