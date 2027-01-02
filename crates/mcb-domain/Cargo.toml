@@ -30,6 +30,7 @@ derive_more = { workspace = true }
 strum = { workspace = true }
 strum_macros = { workspace = true }
 typed-builder = { workspace = true }
+petgraph.workspace = true
 
 # Async traits - needed for port definitions
 async-trait = { workspace = true }

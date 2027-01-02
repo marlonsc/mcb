@@ -27,6 +27,9 @@ define_id!(TeamId, "Strong typed identifier for a team");
 define_id!(ApiKeyId, "Strong typed identifier for an API key");
 define_id!(BranchId, "Strong typed identifier for a tracked branch");
 define_id!(WorktreeId, "Strong typed identifier for a worktree");
+define_id!(ContextId, "Identifier for one scoped context generation");
+define_id!(GraphId, "Identifier for an immutable graph revision");
+define_id!(NodeId, "Stable identifier for a declaration in a graph");
 define_id!(
     AssignmentId,
     "Strong typed identifier for an agent-worktree assignment"
