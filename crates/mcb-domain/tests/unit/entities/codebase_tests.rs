@@ -130,13 +130,13 @@ fn snapshot_changes_variants(
 
 mod context {
     use std::sync::Arc;
-    use std::time::UNIX_EPOCH;
+    use std::time::{Duration, UNIX_EPOCH};
 
     use mcb_domain::entities::WorkflowState;
     use mcb_domain::entities::code::{RelationshipKind, Symbol, SymbolKind};
     use mcb_domain::entities::codebase::{
         CodeEdge, CodeGraph, CodeNode, ContextFreshness, ContextSnapshot, Direction, GraphData,
-        GraphRevision, ScopeFilter, ScopeSelection, SnapshotSource,
+        GraphRevision, ScopeFilter, ScopeSelection, SnapshotCapture, SnapshotSource,
     };
     use mcb_domain::value_objects::{GraphId, NodeId, Position, ProjectId, Span, WorktreeId};
     use rstest::rstest;
@@ -270,7 +270,10 @@ mod context {
             Vec::new(),
             "head".into(),
             source,
-            version,
+            SnapshotCapture {
+                timestamp: UNIX_EPOCH,
+                version,
+            },
         )?;
         let mut json = serde_json::to_value(&snapshot)?;
         let restored = ContextSnapshot::restore(json.clone(), source)?;
@@ -335,6 +338,52 @@ mod context {
         Ok(())
     }
 
+    #[test]
+    fn captures_of_one_revision_keep_their_own_timestamps() -> mcb_domain::Result<()> {
+        let mut data = graph_data();
+        data.origin.timestamp = UNIX_EPOCH + Duration::from_secs(10);
+        let origin = data.origin.clone();
+        let graph = Arc::new(CodeGraph::try_from(data)?);
+        let scope = ScopeFilter {
+            project_id: origin.project_id,
+            worktree_id: origin.worktree_id,
+            selection: ScopeSelection::Project,
+        };
+        let manifest = manifest("lib.py");
+        let source = SnapshotSource {
+            origin: &origin,
+            scope: &scope,
+            files: &manifest.files,
+        };
+        let capture_at = |timestamp, version| {
+            ContextSnapshot::capture(
+                Arc::clone(&graph),
+                WorkflowState::Initializing,
+                ContextFreshness::Fresh,
+                Vec::new(),
+                "head".into(),
+                source,
+                SnapshotCapture { timestamp, version },
+            )
+        };
+        assert!(capture_at(UNIX_EPOCH, 1).is_err());
+        let early = capture_at(origin.timestamp, 1)?;
+        let late_time = origin.timestamp + Duration::from_secs(10);
+        let late = capture_at(late_time, 2)?;
+        let encoded = serde_json::to_value(&late)?;
+        let restored = ContextSnapshot::restore(encoded.clone(), source)?;
+        assert_eq!(early.timestamp(), origin.timestamp);
+        assert_eq!(late.timestamp(), late_time);
+        assert_eq!(restored.timestamp(), late_time);
+        assert_eq!(early.graph().origin(), restored.graph().origin());
+        assert_eq!(late.id(), restored.id());
+
+        let mut tampered = encoded;
+        tampered["timestamp"]["secs_since_epoch"] = 15.into();
+        assert!(ContextSnapshot::restore(tampered, source).is_err());
+        Ok(())
+    }
+
     fn capture(
         graph: &Arc<CodeGraph>,
         source: SnapshotSource<'_>,
@@ -346,7 +395,10 @@ mod context {
             Vec::new(),
             "head".into(),
             source,
-            1,
+            SnapshotCapture {
+                timestamp: graph.origin().timestamp,
+                version: 1,
+            },
         )
     }
 
@@ -571,7 +623,10 @@ mod context {
                     },
                     files: &manifest.files,
                 },
-                1,
+                SnapshotCapture {
+                    timestamp: origin.timestamp,
+                    version: 1,
+                },
             );
             assert!(snapshot.is_err());
         }

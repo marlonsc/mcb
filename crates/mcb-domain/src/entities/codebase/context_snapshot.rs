@@ -144,11 +144,21 @@ struct SnapshotData {
 #[derive(Debug, Clone, Serialize)]
 pub struct ContextSnapshot(SnapshotData);
 
+/// Metadata supplied for one capture of an immutable graph revision.
+#[derive(Debug, Clone, Copy)]
+pub struct SnapshotCapture {
+    /// When the workflow and its observations were captured.
+    pub timestamp: SystemTime,
+    /// Generation used for compare-and-swap updates.
+    pub version: u64,
+}
+
 impl ContextSnapshot {
     /// Bind a workflow and its observations to a particular graph generation.
     ///
     /// # Errors
-    /// Rejects a missing commit or an invalid or unencodable scope.
+    /// Rejects a capture before the graph revision, a missing commit, or an
+    /// invalid or unencodable scope.
     pub fn capture(
         graph: Arc<CodeGraph>,
         workflow_state: WorkflowState,
@@ -156,22 +166,22 @@ impl ContextSnapshot {
         memory_state: Vec<ObservationId>,
         commit_hash: String,
         source: SnapshotSource<'_>,
-        version: u64,
+        capture: SnapshotCapture,
     ) -> Result<Self> {
         let scope = source.scope;
         source.validate(&graph)?;
         Ok(Self(SnapshotData {
-            id: Self::identity(&graph, &commit_hash, scope, version)?,
+            id: Self::identity(&graph, &commit_hash, scope, capture)?,
             project_id: scope.project_id,
             worktree_id: scope.worktree_id,
-            timestamp: graph.origin().timestamp,
+            timestamp: capture.timestamp,
             workflow_state,
             freshness,
             graph,
             memory_state,
             vcs_state: VcsSnapshot { commit_hash },
             scope: scope.clone(),
-            version,
+            version: capture.version,
         }))
     }
 
@@ -179,14 +189,25 @@ impl ContextSnapshot {
         graph: &CodeGraph,
         commit: &str,
         scope: &ScopeFilter,
-        version: u64,
+        capture: SnapshotCapture,
     ) -> Result<ContextId> {
         if commit.trim().is_empty() {
             return Err(Error::invalid_argument("missing commit hash"));
         }
         let origin = graph.origin();
-        let key =
-            serde_json::to_string(&(origin.revision, commit, &origin.file_hash, scope, version))?;
+        if capture.timestamp < origin.timestamp {
+            return Err(Error::invalid_argument(
+                "snapshot capture precedes graph revision",
+            ));
+        }
+        let key = serde_json::to_string(&(
+            origin.revision,
+            commit,
+            &origin.file_hash,
+            scope,
+            capture.version,
+            capture.timestamp,
+        ))?;
         Ok(ContextId::from_name(&key))
     }
 
@@ -255,13 +276,15 @@ impl ContextSnapshot {
         if &data.scope != source.scope
             || data.project_id != data.scope.project_id
             || data.worktree_id != data.scope.worktree_id
-            || data.timestamp != graph.origin().timestamp
             || data.id
                 != Self::identity(
                     graph,
                     &data.vcs_state.commit_hash,
                     &data.scope,
-                    data.version,
+                    SnapshotCapture {
+                        timestamp: data.timestamp,
+                        version: data.version,
+                    },
                 )
                 .map_err(D::Error::custom)?
         {

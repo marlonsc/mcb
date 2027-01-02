@@ -17,7 +17,7 @@ mod context_snapshot;
 
 pub use code_graph::{CodeEdge, CodeGraph, CodeNode, Direction, EdgeId, GraphData, GraphRevision};
 pub use context_snapshot::{
-    ContextFreshness, ContextSnapshot, ScopeFilter, ScopeSelection, SnapshotSource,
+    ContextFreshness, ContextSnapshot, ScopeFilter, ScopeSelection, SnapshotCapture, SnapshotSource,
 };
 
 /// Entity: File State for Change Tracking
